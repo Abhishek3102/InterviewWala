@@ -95,28 +95,30 @@ def process_head_pose(frame, calibrated_angles=None):
         yaw = smooth_angle(yaw_history, angles[1])
         roll = smooth_angle(roll_history, angles[2])
 
-        # If calibrating, return the current angles as calibrated_angles
+        # Use default (0,0,0) if no calibration provided
         if calibrated_angles is None:
-            return frame, (pitch, yaw, roll)
+             # Default values assuming a straight-on view
+             pitch_offset, yaw_offset, roll_offset = 0, 0, 0
+        else:
+             pitch_offset, yaw_offset, roll_offset = calibrated_angles
 
-        # Use calibrated angles for head pose detection
-        pitch_offset, yaw_offset, roll_offset = calibrated_angles
-        PITCH_THRESHOLD = 8  # Reduced sensitivity
-        YAW_THRESHOLD = 12
-        ROLL_THRESHOLD = 5
+        # Relaxed Thresholds
+        PITCH_THRESHOLD = 15  # Increased from 8/10
+        YAW_THRESHOLD = 20    # Increased from 12/15
+        ROLL_THRESHOLD = 10   # Increased from 5/7
 
         # Determine head direction
         if abs(yaw - yaw_offset) <= YAW_THRESHOLD and abs(pitch - pitch_offset) <= PITCH_THRESHOLD and abs(roll - roll_offset) <= ROLL_THRESHOLD:
             current_state = "Looking at Screen"
-        elif yaw < yaw_offset - 15:
+        elif yaw < yaw_offset - YAW_THRESHOLD:
             current_state = "Looking Left"
-        elif yaw > yaw_offset + 15:
+        elif yaw > yaw_offset + YAW_THRESHOLD:
             current_state = "Looking Right"
-        elif pitch > pitch_offset + 10:
+        elif pitch > pitch_offset + PITCH_THRESHOLD:
             current_state = "Looking Up"
-        elif pitch < pitch_offset - 10:
+        elif pitch < pitch_offset - PITCH_THRESHOLD:
             current_state = "Looking Down"
-        elif abs(roll - roll_offset) > 7:
+        elif abs(roll - roll_offset) > ROLL_THRESHOLD:
             current_state = "Tilted"
         else:
             current_state = previous_state

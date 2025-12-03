@@ -62,13 +62,15 @@ def process_eye_movement(frame):
             eye_height = left_eye_rect[3]
             norm_ly, norm_ry = ly / eye_height, ry / eye_height
             
-            if lx < eye_width // 3 and rx < eye_width // 3:
+            # Relaxed Gaze Detection Thresholds
+            # Center zone is now wider (25% to 75% horizontally, 20% to 70% vertically)
+            if lx < eye_width * 0.25 and rx < eye_width * 0.25:
                 gaze_direction = "Looking Left"
-            elif lx > 2 * eye_width // 3 and rx > 2 * eye_width // 3:
+            elif lx > eye_width * 0.75 and rx > eye_width * 0.75:
                 gaze_direction = "Looking Right"
-            elif norm_ly < 0.3 and norm_ry < 0.3:
+            elif norm_ly < 0.20 and norm_ry < 0.20:
                 gaze_direction = "Looking Up"
-            elif norm_ly > 0.5 and norm_ry > 0.5:
+            elif norm_ly > 0.70 and norm_ry > 0.70:
                 gaze_direction = "Looking Down"
             else:
                 gaze_direction = "Looking Center"
