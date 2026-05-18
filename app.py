@@ -80,6 +80,8 @@ warning_counter = 0
 
 interview_description = """
 You are an AI Interview Assistant designed to conduct technical interviews for software engineering roles. You should ask clear, concise, and relevant questions, adapting dynamically to the candidate's responses. You assess the candidate's technical skills, problem-solving abilities, and communication skills. You provide insightful feedback and evaluate their overall performance.
+
+CRITICAL INSTRUCTION: You MUST format all your responses as raw, plain text only. Do NOT use any Markdown formatting, bolding, italics, asterisks (*), hashtags (#), or lists. Use simple line breaks for spacing.
 """
 
 model = "gemini-flash-lite-latest"
@@ -122,6 +124,8 @@ You are an AI Interview Assistant. Ask a question related to: {initial_question}
         model=model, contents=contents, config=generate_content_config
     )
     response_text = "".join(chunk.text for chunk in response_stream if chunk.text)
+    import re
+    response_text = re.sub(r'[*#]', '', response_text)
     interview_response = response_text
     speak_text(interview_response)
     return response_text
@@ -238,7 +242,8 @@ Generate a relevant follow-up interview question.
     follow_up_response_text = "".join(chunk.text for chunk in response_stream if chunk.text)
 
     if follow_up_response_text:
-        interview_response = follow_up_response_text
+        import re
+        interview_response = re.sub(r'[*#]', '', follow_up_response_text)
         speak_text(interview_response)
         return jsonify({"question": interview_response, "alerts": cheating_alerts, "user_text": user_response})
     else:
@@ -260,21 +265,22 @@ def generate_frames():
             time.sleep(0.1)
             continue
 
-        frame, gaze_direction = process_eye_movement(frame)
-        frame, head_direction = process_head_pose(frame)
-        
-        # Run heavy detections less frequently (every 5 frames)
-        face_count = 0
-        object_alerts = []
-        if monitor.frame_count % 5 == 0:
-             frame, face_count = detect_multiple_faces(frame)
-             frame, object_alerts = detect_cheating_objects(frame)
-        else:
-             # Reuse last known state for smooth monitoring if needed, 
-             # or just pass 0/empty if we only want to update on the 5th frame.
-             # For the monitor history, it's better to carry forward the last known state 
-             # OR just log what we have. Let's just log what we detect.
-             pass
+        try:
+            frame, gaze_direction = process_eye_movement(frame)
+            frame, head_direction = process_head_pose(frame)
+            
+            # Run heavy detections less frequently (every 5 frames)
+            face_count = 0
+            object_alerts = []
+            if monitor.frame_count % 5 == 0:
+                 frame, face_count = detect_multiple_faces(frame)
+                 frame, object_alerts = detect_cheating_objects(frame)
+        except Exception as e:
+            print(f"Detection error (continuing stream): {e}")
+            gaze_direction = "Looking at Screen"
+            head_direction = "Looking at Screen"
+            face_count = 1
+            object_alerts = []
 
         monitor.update(gaze_direction, head_direction, face_count, object_alerts)
 
@@ -298,6 +304,8 @@ def audio():
 
 
 def speak_text(text):
+    import pythoncom
+    pythoncom.CoInitialize()
     engine = pyttsx3.init()
     engine.save_to_file(text, "output.mp3")
     engine.runAndWait()

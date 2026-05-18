@@ -42,16 +42,7 @@ def process_eye_movement(frame):
         left_pupil, left_bbox = detect_pupil(left_eye)
         right_pupil, right_bbox = detect_pupil(right_eye)
         
-        # Draw bounding boxes and pupils
-        cv2.rectangle(frame, (left_eye_rect[0], left_eye_rect[1]), 
-                      (left_eye_rect[0] + left_eye_rect[2], left_eye_rect[1] + left_eye_rect[3]), (0, 255, 0), 2)
-        cv2.rectangle(frame, (right_eye_rect[0], right_eye_rect[1]), 
-                      (right_eye_rect[0] + right_eye_rect[2], right_eye_rect[1] + right_eye_rect[3]), (0, 255, 0), 2)
-        
-        if left_pupil and left_bbox:
-            cv2.circle(frame, (left_eye_rect[0] + left_pupil[0], left_eye_rect[1] + left_pupil[1]), 5, (0, 0, 255), -1)
-        if right_pupil and right_bbox:
-            cv2.circle(frame, (right_eye_rect[0] + right_pupil[0], right_eye_rect[1] + right_pupil[1]), 5, (0, 0, 255), -1)
+        # (Eye bounding boxes and pupils were previously drawn here - removed for clean UI)
         
         # Gaze Detection
         if left_pupil and right_pupil:

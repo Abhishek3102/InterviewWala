@@ -16,9 +16,63 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import { LandingPage } from "@/components/landing/LandingPage"
 
-// Backend URL
-const BACKEND_URL = "http://127.0.0.1:5000"
+// Backend URLs
+const BACKEND_URL = "http://localhost:5000"
+const API_URL = "/api"
+
+// Cool Loading Screen Component
+function StartingScreen() {
+  const [countdown, setCountdown] = useState(3)
+  
+  useEffect(() => {
+    if (countdown > 0) {
+      const timer = setTimeout(() => setCountdown(countdown - 1), 1000)
+      return () => clearTimeout(timer)
+    }
+  }, [countdown])
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050816] text-white">
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.8 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="flex flex-col items-center"
+      >
+        {/* Radar Spinner */}
+        <div className="relative w-32 h-32 mb-12">
+          <div className="absolute inset-0 rounded-full border-4 border-slate-800" />
+          <motion.div 
+            animate={{ rotate: 360 }}
+            transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
+            className="absolute inset-0 rounded-full border-4 border-cyan-400 border-t-transparent"
+          />
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span className="text-4xl font-bold font-sora text-cyan-400">{countdown}</span>
+          </div>
+          {/* Radar sweep effect */}
+          <motion.div 
+            animate={{ rotate: 360 }}
+            transition={{ duration: 1.5, repeat: Infinity, ease: "linear" }}
+            className="absolute inset-0 rounded-full bg-gradient-to-t from-transparent to-cyan-500/20 origin-center"
+            style={{ clipPath: "polygon(50% 50%, 50% 0, 100% 0, 100% 50%)" }}
+          />
+        </div>
+
+        <h2 className="text-3xl font-sora font-bold mb-4 tracking-wide">
+          Initializing <span className="text-cyan-400">CipherEye</span> Engine
+        </h2>
+        
+        <div className="flex flex-col items-center gap-2 text-slate-400 font-mono text-sm mt-4">
+          <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }}>{'>'} Booting sensory pipeline...</motion.p>
+          <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.5 }}>{'>'} Establishing secure connection...</motion.p>
+          <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.5 }}>{'>'} Generating AI evaluation matrix...</motion.p>
+        </div>
+      </motion.div>
+    </div>
+  )
+}
 
 export default function InterviewPage() {
   // State management for the interview process
@@ -30,8 +84,11 @@ export default function InterviewPage() {
   const [warningCount, setWarningCount] = useState(0)
   const [isInterviewTerminated, setIsInterviewTerminated] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const [isStartingInterview, setIsStartingInterview] = useState(false)
   const [audioPlaying, setAudioPlaying] = useState(false)
   const [showGuidelines, setShowGuidelines] = useState(false)
+  const [profileImage, setProfileImage] = useState<string | null>(null)
+  const [userName, setUserName] = useState<string | null>(null)
 
   // Refs for audio handling
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
@@ -43,7 +100,7 @@ export default function InterviewPage() {
   useEffect(() => {
     const checkBackend = async () => {
       try {
-        const response = await fetch(`${BACKEND_URL}/video_feed`, {
+        const response = await fetch(`${API_URL}/video_feed`, {
           method: "HEAD",
         })
         console.log("Backend status:", response.status)
@@ -56,12 +113,14 @@ export default function InterviewPage() {
 
   // Function to start the interview
   const startInterview = async () => {
-    setIsLoading(true)
+    setIsStartingInterview(true)
     try {
-      const response = await fetch(`${BACKEND_URL}/start_interview`, {
+      const token = localStorage.getItem("cipher_token")
+      const response = await fetch(`${API_URL}/start_interview`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(token ? { "Authorization": `Bearer ${token}` } : {})
         },
       })
 
@@ -79,7 +138,7 @@ export default function InterviewPage() {
     } catch (error) {
       console.error("Error starting interview:", error)
     } finally {
-      setIsLoading(false)
+      setIsStartingInterview(false)
     }
   }
 
@@ -92,8 +151,12 @@ export default function InterviewPage() {
       const formData = new FormData()
       formData.append("text_response", userResponse)
 
-      const response = await fetch(`${BACKEND_URL}/submit_response`, {
+      const token = localStorage.getItem("cipher_token")
+      const response = await fetch(`${API_URL}/submit_response`, {
         method: "POST",
+        headers: {
+          ...(token ? { "Authorization": `Bearer ${token}` } : {})
+        },
         body: formData,
       })
 
@@ -154,8 +217,12 @@ export default function InterviewPage() {
 
         setIsLoading(true)
         try {
-          const response = await fetch(`${BACKEND_URL}/submit_response`, {
+          const token = localStorage.getItem("cipher_token")
+          const response = await fetch(`${API_URL}/submit_response`, {
             method: "POST",
+            headers: {
+              ...(token ? { "Authorization": `Bearer ${token}` } : {})
+            },
             body: formData,
           })
 
@@ -261,6 +328,10 @@ export default function InterviewPage() {
 
   // Clean up resources when component unmounts
   useEffect(() => {
+    // Only access APIs and localStorage in client
+    setProfileImage(localStorage.getItem("cipher_profile_image"))
+    setUserName(localStorage.getItem("cipher_user"))
+
     return () => {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop())
@@ -269,7 +340,7 @@ export default function InterviewPage() {
   }, [])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-900 via-purple-800 to-pink-700 flex flex-col items-center justify-center p-4 md:p-8">
+    <div className={`min-h-screen ${interviewStarted ? 'bg-gradient-to-br from-indigo-900 via-purple-800 to-pink-700 p-4 md:p-8 flex flex-col items-center justify-center' : ''}`}>
       {/* Audio element for playing AI responses */}
       <audio
         ref={audioRef}
@@ -280,124 +351,49 @@ export default function InterviewPage() {
         }}
       />
 
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="w-full max-w-6xl"
-      >
-        <div className="text-center mb-8">
-          <motion.h1
-            className="text-4xl md:text-6xl font-bold text-white mb-4"
-            initial={{ scale: 0.9 }}
-            animate={{ scale: 1 }}
-            transition={{
-              type: "spring",
-              stiffness: 200,
-              damping: 10,
-            }}
-          >
-            AI Interview Assistant
-          </motion.h1>
-          <motion.p
-            className="text-xl text-white/80"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.3 }}
-          >
-            Your intelligent interview companion with cheating surveillance
-          </motion.p>
-        </div>
+      <div className={`w-full ${interviewStarted ? 'max-w-6xl relative' : ''}`}>
+        
+        {/* Profile Image top right when logged in */}
+        {interviewStarted && profileImage && (
+          <div className="absolute top-0 right-0 flex items-center gap-3 bg-black/40 backdrop-blur-md rounded-full p-1.5 pr-4 border border-white/10 z-50">
+            <div className="w-10 h-10 rounded-full overflow-hidden border border-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.3)]">
+              <img src={profileImage} alt="Profile" className="w-full h-full object-cover" />
+            </div>
+            {userName && <span className="text-sm font-medium text-slate-200">{userName}</span>}
+          </div>
+        )}
+
+        {/* The Landing Page handles its own headers, so we conditionally hide the default one */}
+        {interviewStarted && (
+          <div className="text-center mb-8">
+            <motion.h1
+              className="text-4xl md:text-6xl font-bold text-white mb-4"
+              initial={{ scale: 0.9 }}
+              animate={{ scale: 1 }}
+              transition={{
+                type: "spring",
+                stiffness: 200,
+                damping: 10,
+              }}
+            >
+              AI Interview Assistant
+            </motion.h1>
+            <motion.p
+              className="text-xl text-white/80"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.3 }}
+            >
+              Your intelligent interview companion with cheating surveillance
+            </motion.p>
+          </div>
+        )}
 
         {/* Start Screen */}
-        {!interviewStarted ? (
-          <motion.div
-            className="flex flex-col items-center justify-center gap-6"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.5 }}
-          >
-            <Card className="w-full max-w-2xl bg-white/10 backdrop-blur-lg border-none text-white">
-              <CardHeader>
-                <CardTitle className="text-center text-2xl">Ready to Begin Your Interview?</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col items-center gap-6">
-                <p className="text-center text-white/80">
-                  This AI-powered interview will assess your technical skills while monitoring for any suspicious
-                  activity.
-                </p>
-
-                <div className="flex gap-4">
-                  <Dialog open={showGuidelines} onOpenChange={setShowGuidelines}>
-                    <DialogTrigger asChild>
-                      <Button variant="outline" className="bg-white/20 hover:bg-white/30 border-none text-white">
-                        <Info className="mr-2 h-4 w-4" />
-                        Guidelines
-                      </Button>
-                    </DialogTrigger>
-                    <DialogContent className="bg-gradient-to-br from-indigo-900 to-purple-900 text-white border-none">
-                      <DialogHeader>
-                        <DialogTitle>Interview Guidelines</DialogTitle>
-                        <DialogDescription className="text-white/80">
-                          Please follow these rules during your interview.
-                        </DialogDescription>
-                      </DialogHeader>
-                      <div className="space-y-4 text-white/90">
-                        <div className="flex items-start gap-2">
-                          <div className="bg-white/20 p-2 rounded-full">
-                            <AlertTriangle className="h-4 w-4" />
-                          </div>
-                          <p>Look directly at the screen during the interview.</p>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <div className="bg-white/20 p-2 rounded-full">
-                            <AlertTriangle className="h-4 w-4" />
-                          </div>
-                          <p>Avoid excessive head movements or looking away.</p>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <div className="bg-white/20 p-2 rounded-full">
-                            <AlertTriangle className="h-4 w-4" />
-                          </div>
-                          <p>Only one person should be visible in the camera frame.</p>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <div className="bg-white/20 p-2 rounded-full">
-                            <AlertTriangle className="h-4 w-4" />
-                          </div>
-                          <p>No phones, books, or other devices should be visible.</p>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <div className="bg-white/20 p-2 rounded-full">
-                            <AlertTriangle className="h-4 w-4" />
-                          </div>
-                          <p>Three warnings will result in interview termination.</p>
-                        </div>
-                      </div>
-                    </DialogContent>
-                  </Dialog>
-
-                  <Button
-                    onClick={startInterview}
-                    disabled={isLoading}
-                    className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white border-none"
-                  >
-                    {isLoading ? (
-                      <div className="flex items-center">
-                        <div className="animate-spin mr-2 h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
-                        Starting...
-                      </div>
-                    ) : (
-                      <>
-                        <Play className="mr-2 h-4 w-4" />
-                        Start Interview
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
+        {!interviewStarted && !isStartingInterview ? (
+          <LandingPage onStartInterview={startInterview} />
+        ) : isStartingInterview && !interviewStarted ? (
+          <StartingScreen />
         ) : (
           // Main Interview Interface
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -563,7 +559,7 @@ export default function InterviewPage() {
             </motion.div>
           </div>
         )}
-      </motion.div>
+      </div>
     </div>
   )
 }
