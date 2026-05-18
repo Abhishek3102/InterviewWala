@@ -50,18 +50,22 @@ export function Security() {
             transition={{ duration: 0.6, delay: 0.2 }}
             className="relative"
           >
-            {/* Glowing Shield Visual */}
+            {/* Glowing Video Visual */}
             <div className="absolute inset-0 bg-emerald-500/20 blur-[100px] rounded-full" />
-            <div className="relative aspect-square border border-white/10 bg-white/[0.02] rounded-3xl backdrop-blur-sm p-8 flex items-center justify-center overflow-hidden">
-              <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:30px_30px]" />
-              <ShieldCheck className="w-48 h-48 text-emerald-500/50 relative z-10 animate-pulse-glow" />
-              
-              {/* Rotating radar line */}
-              <motion.div 
-                animate={{ rotate: 360 }}
-                transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
-                className="absolute top-1/2 left-1/2 w-[200%] h-0.5 bg-gradient-to-r from-transparent via-emerald-500/50 to-transparent origin-left z-0"
+            <div className="relative aspect-video border border-white/10 bg-white/[0.02] rounded-3xl backdrop-blur-sm overflow-hidden flex items-center justify-center group shadow-[0_0_50px_rgba(16,185,129,0.15)] transition-all duration-500 hover:border-emerald-500/30">
+              <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:30px_30px] z-10 pointer-events-none" />
+              <video 
+                src="/cheat_video.mp4" 
+                className="w-full h-full object-cover opacity-70 group-hover:opacity-100 transition-opacity duration-700"
+                autoPlay 
+                muted 
+                loop 
+                playsInline 
               />
+              
+              {/* Subtle inner shadow for depth */}
+              <div className="absolute inset-0 shadow-[inset_0_0_100px_rgba(0,0,0,0.5)] z-10 pointer-events-none" />
+              <div className="absolute inset-0 ring-1 ring-inset ring-white/10 rounded-3xl z-20 pointer-events-none" />
             </div>
           </motion.div>
         </div>

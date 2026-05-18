@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useCallback } from "react"
+import { useState, useRef, useCallback, useEffect } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { Eye, Mail, Lock, User, ArrowRight, Loader2, Camera, Upload, X } from "lucide-react"
 import Link from "next/link"
@@ -21,19 +21,26 @@ export default function RegisterPage() {
   // Camera Refs
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
   const [isCameraActive, setIsCameraActive] = useState(false)
 
   const router = useRouter()
 
+  const attachStream = useCallback((node: HTMLVideoElement) => {
+    videoRef.current = node
+    if (node && streamRef.current) {
+      if (node.srcObject !== streamRef.current) {
+        node.srcObject = streamRef.current
+      }
+    }
+  }, [])
+
   const startCamera = async () => {
-    setPhotoMode("camera")
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        videoRef.current.play()
-        setIsCameraActive(true)
-      }
+      streamRef.current = stream
+      setPhotoMode("camera")
+      setIsCameraActive(true)
     } catch (err) {
       console.error("Camera access denied:", err)
       setError("Camera access denied or unavailable.")
@@ -177,17 +184,30 @@ export default function RegisterPage() {
                 <motion.div 
                   key="camera"
                   initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                  className="flex flex-col items-center gap-4 w-full px-4"
+                  className="flex flex-col items-center gap-6 w-full px-4 py-2"
                 >
-                  <div className="relative w-32 h-32 rounded-full overflow-hidden border-4 border-blue-500 shadow-[0_0_20px_rgba(59,130,246,0.3)]">
-                    <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
+                  <div className="relative w-48 h-48 rounded-full overflow-hidden border-4 border-blue-500 shadow-[0_0_30px_rgba(59,130,246,0.3)]">
+                    <video ref={attachStream} className="w-full h-full object-cover" autoPlay muted playsInline />
                   </div>
-                  <div className="flex gap-2 w-full">
-                    <button type="button" onClick={capturePhoto} className="flex-1 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-500 transition-colors text-sm font-medium">
-                      Capture
-                    </button>
-                    <button type="button" onClick={stopCamera} className="flex-1 py-2 bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30 transition-colors text-sm font-medium border border-red-500/30">
+                  
+                  {/* Camera Controls */}
+                  <div className="flex items-center justify-center w-full relative h-20">
+                    <button 
+                      type="button" 
+                      onClick={stopCamera} 
+                      className="absolute left-4 text-slate-400 hover:text-red-400 transition-colors text-sm font-medium flex items-center gap-1"
+                    >
                       Cancel
+                    </button>
+                    
+                    {/* Circular Shutter Button */}
+                    <button 
+                      type="button" 
+                      onClick={capturePhoto} 
+                      className="w-16 h-16 rounded-full border-[3px] border-white/50 p-1 flex items-center justify-center hover:border-blue-400 hover:scale-105 transition-all group"
+                      title="Take Photo"
+                    >
+                      <div className="w-full h-full bg-white rounded-full group-hover:bg-blue-500 transition-colors shadow-inner"></div>
                     </button>
                   </div>
                 </motion.div>
