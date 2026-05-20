@@ -26,6 +26,15 @@ export default function RegisterPage() {
 
   const router = useRouter()
 
+  // Cleanup camera stream on unmount
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop())
+      }
+    }
+  }, [])
+
   const attachStream = useCallback((node: HTMLVideoElement) => {
     videoRef.current = node
     if (node && streamRef.current) {
@@ -110,7 +119,7 @@ export default function RegisterPage() {
         formData.append("profile_image", photoBlob, "profile.jpg")
       }
 
-      const response = await fetch("/auth/register", {
+      const response = await fetch("/api/auth/register", {
         method: "POST",
         body: formData,
       })

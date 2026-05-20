@@ -237,10 +237,13 @@ def generate_interview(initial_question=None):
 def start_interview(authorization: str = Header(None)):
     user = get_current_user(authorization) # Ensure auth
     global cap, interview_started, warning_counter
-    if not interview_started:
+    
+    # Always attempt to open the camera if it's not opened yet
+    if cap is None or not cap.isOpened():
         cap = cv2.VideoCapture(0)
-        interview_started = True
-        warning_counter = 0
+        
+    interview_started = True
+    warning_counter = 0
 
     question = generate_interview(random.choice(interview_topics))
     
@@ -379,8 +382,9 @@ def generate_frames():
 
 @app.get("/video_feed")
 def video_feed():
-    if cap is None:
-        return Response("Interview has not started yet.")
+    global cap
+    if cap is None or not cap.isOpened():
+        cap = cv2.VideoCapture(0)
     return StreamingResponse(generate_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 @app.get("/audio")
