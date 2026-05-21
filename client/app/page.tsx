@@ -19,7 +19,7 @@ import {
 import { LandingPage } from "@/components/landing/LandingPage"
 
 // Backend URLs
-const BACKEND_URL = "http://localhost:5000"
+const BACKEND_URL = "http://localhost:8000"
 const API_URL = "/api"
 
 // Cool Loading Screen Component
