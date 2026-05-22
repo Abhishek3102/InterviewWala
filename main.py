@@ -236,11 +236,7 @@ def generate_interview(initial_question=None):
 @app.post("/start_interview")
 def start_interview(authorization: str = Header(None)):
     user = get_current_user(authorization) # Ensure auth
-    global cap, interview_started, warning_counter
-    
-    # Always attempt to open the camera if it's not opened yet
-    if cap is None or not cap.isOpened():
-        cap = cv2.VideoCapture(0)
+    global interview_started, warning_counter
         
     interview_started = True
     warning_counter = 0
@@ -343,49 +339,59 @@ async def submit_response(
     else:
         raise HTTPException(status_code=500, detail="Failed to generate follow-up question")
 
-def generate_frames():
-    global cap
-    while True:
-        if cap is None or not cap.isOpened():
-            time.sleep(0.1)
-            continue
-        try:
-            success, frame = cap.read()
-            if not success:
-                time.sleep(0.1)
+from fastapi import WebSocket, WebSocketDisconnect
+import base64
+import numpy as np
+
+@app.websocket("/ws/video")
+async def websocket_video(websocket: WebSocket):
+    await websocket.accept()
+    global monitor
+    try:
+        while True:
+            data = await websocket.receive_text()
+            if not data:
                 continue
-        except:
-            time.sleep(0.1)
-            continue
-
-        try:
-            frame, gaze_direction = process_eye_movement(frame)
-            frame, head_direction = process_head_pose(frame)
+                
+            # Decode base64 to image
+            encoded_data = data.split(',')[1] if ',' in data else data
+            nparr = np.frombuffer(base64.b64decode(encoded_data), np.uint8)
+            frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
             
-            face_count = 0
-            object_alerts = []
-            if monitor.frame_count % 5 == 0:
-                 frame, face_count = detect_multiple_faces(frame)
-                 frame, object_alerts = detect_cheating_objects(frame)
-        except Exception as e:
-            gaze_direction = "Looking at Screen"
-            head_direction = "Looking at Screen"
-            face_count = 1
-            object_alerts = []
+            if frame is None:
+                continue
 
-        monitor.update(gaze_direction, head_direction, face_count, object_alerts)
-        ret, buffer = cv2.imencode('.jpg', frame)
-        frame = buffer.tobytes()
+            try:
+                frame, gaze_direction = process_eye_movement(frame)
+                frame, head_direction = process_head_pose(frame)
+                
+                face_count = 0
+                object_alerts = []
+                if monitor.frame_count % 5 == 0:
+                     frame, face_count = detect_multiple_faces(frame)
+                     frame, object_alerts = detect_cheating_objects(frame)
+            except Exception as e:
+                gaze_direction = "Looking at Screen"
+                head_direction = "Looking at Screen"
+                face_count = 1
+                object_alerts = []
 
-        yield (b'--frame\r\n'
-               b'Content-Type: image/jpeg\r\n\r\n' + frame + b'\r\n')
-
-@app.get("/video_feed")
-def video_feed():
-    global cap
-    if cap is None or not cap.isOpened():
-        cap = cv2.VideoCapture(0)
-    return StreamingResponse(generate_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
+            monitor.update(gaze_direction, head_direction, face_count, object_alerts)
+            
+            # Encode frame back to base64 for frontend display
+            ret, buffer = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+            out_base64 = base64.b64encode(buffer).decode('utf-8')
+            
+            alerts = monitor.get_alerts()
+            
+            await websocket.send_json({
+                "image": "data:image/jpeg;base64," + out_base64,
+                "alerts": alerts
+            })
+    except WebSocketDisconnect:
+        print("Video WebSocket disconnected")
+    except Exception as e:
+        print(f"WebSocket error: {e}")
 
 @app.get("/audio")
 def get_audio():

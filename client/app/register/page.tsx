@@ -26,6 +26,12 @@ export default function RegisterPage() {
 
   const router = useRouter()
 
+  useEffect(() => {
+    if (localStorage.getItem("cipher_token")) {
+      router.push("/")
+    }
+  }, [router])
+
   // Cleanup camera stream on unmount
   useEffect(() => {
     return () => {

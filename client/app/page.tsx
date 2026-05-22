@@ -85,36 +85,118 @@ export default function InterviewPage() {
   const [isInterviewTerminated, setIsInterviewTerminated] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [isStartingInterview, setIsStartingInterview] = useState(false)
+  const [isPreparingInterview, setIsPreparingInterview] = useState(false)
   const [audioPlaying, setAudioPlaying] = useState(false)
   const [showGuidelines, setShowGuidelines] = useState(false)
   const [profileImage, setProfileImage] = useState<string | null>(null)
   const [userName, setUserName] = useState<string | null>(null)
+  const [processedImage, setProcessedImage] = useState<string | null>(null)
 
-  // Refs for audio handling
+  // Refs for audio and video handling
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const wsRef = useRef<WebSocket | null>(null)
+  const intervalRef = useRef<NodeJS.Timeout | null>(null)
+  const speechRecognitionRef = useRef<any>(null)
 
   // Check if backend is running on component mount
   useEffect(() => {
     const checkBackend = async () => {
       try {
-        const response = await fetch(`${API_URL}/video_feed`, {
+        const response = await fetch(`${API_URL}/health`, {
           method: "HEAD",
-        })
-        console.log("Backend status:", response.status)
-      } catch (error) {
-        console.error("Backend not available:", error)
-      }
+        }).catch(() => {})
+      } catch (error) {}
     }
     checkBackend()
   }, [])
 
+  const stopCameraAndWebSocket = () => {
+    if (intervalRef.current) clearInterval(intervalRef.current)
+    if (wsRef.current) {
+      wsRef.current.close()
+      wsRef.current = null
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop())
+      streamRef.current = null
+    }
+  }
+
+  const startWebSocket = async () => {
+    try {
+      if (streamRef.current && videoRef.current) {
+        videoRef.current.srcObject = streamRef.current
+      } else {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+        streamRef.current = stream
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+        }
+      }
+
+      const wsUrl = BACKEND_URL.replace("http", "ws") + "/ws/video"
+      const ws = new WebSocket(wsUrl)
+      wsRef.current = ws
+
+      ws.onopen = () => {
+        intervalRef.current = setInterval(() => {
+          if (videoRef.current && canvasRef.current && ws.readyState === WebSocket.OPEN) {
+            const video = videoRef.current
+            const canvas = canvasRef.current
+            if (video.videoWidth > 0 && video.videoHeight > 0) {
+              canvas.width = video.videoWidth
+              canvas.height = video.videoHeight
+              const ctx = canvas.getContext('2d')
+              if (ctx) {
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.5)
+                ws.send(dataUrl)
+              }
+            }
+          }
+        }, 300) // 3 FPS
+      }
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data)
+          if (data.alerts) {
+            setWarnings(data.alerts)
+            setWarningCount(data.alerts.length)
+          }
+        } catch (err) {}
+      }
+    } catch (err) {
+      console.error("Camera access denied or failed", err)
+      alert("Please allow camera access to start the interview.")
+    }
+  }
+
+  useEffect(() => {
+    if (interviewStarted && !isInterviewTerminated) {
+      startWebSocket()
+    } else {
+      stopCameraAndWebSocket()
+    }
+    return () => stopCameraAndWebSocket()
+  }, [interviewStarted, isInterviewTerminated])
+
   // Function to start the interview
   const startInterview = async () => {
-    setIsStartingInterview(true)
     try {
+      // 1. Take permission explicitly before loading screen
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+      streamRef.current = stream
+
+      // 2. Start loading screen
+      setIsPreparingInterview(false)
+      setIsStartingInterview(true)
+
       const token = localStorage.getItem("cipher_token")
       const response = await fetch(`${API_URL}/start_interview`, {
         method: "POST",
@@ -137,6 +219,9 @@ export default function InterviewPage() {
       playAudio()
     } catch (error) {
       console.error("Error starting interview:", error)
+      alert("Failed to start. Please ensure camera and microphone permissions are granted.")
+      setIsPreparingInterview(false)
+      setIsStartingInterview(false)
     } finally {
       setIsStartingInterview(false)
     }
@@ -195,95 +280,51 @@ export default function InterviewPage() {
     }
   }
 
-  // Function to start audio recording
+  // Function to start real-time audio recording
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      streamRef.current = stream
-      const mediaRecorder = new MediaRecorder(stream)
-      mediaRecorderRef.current = mediaRecorder
-      audioChunksRef.current = []
+      const SpeechRecognition = window.SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (SpeechRecognition) {
+        setUserResponse("") // Clear previous response
+        const recognition = new SpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        
+        let finalTranscripts = '';
+        
+        recognition.onresult = (event: any) => {
+          let interimTranscript = '';
+          for (let i = event.resultIndex; i < event.results.length; ++i) {
+            if (event.results[i].isFinal) {
+              finalTranscripts += event.results[i][0].transcript + ' ';
+            } else {
+              interimTranscript += event.results[i][0].transcript;
+            }
+          }
+          setUserResponse(finalTranscripts + interimTranscript);
+        };
 
-      mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data)
-        }
+        recognition.onend = () => {
+          setIsRecording(false);
+        };
+        
+        speechRecognitionRef.current = recognition;
+        recognition.start();
+        setIsRecording(true);
+      } else {
+        alert("Speech recognition is not supported in this browser. Please type your answer.");
       }
-
-      mediaRecorder.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: "audio/webm" }) // Browser records in WebM
-        const formData = new FormData()
-        formData.append("audio_response", audioBlob, "recording.webm")
-
-        setIsLoading(true)
-        try {
-          const token = localStorage.getItem("cipher_token")
-          const response = await fetch(`${API_URL}/submit_response`, {
-            method: "POST",
-            headers: {
-              ...(token ? { "Authorization": `Bearer ${token}` } : {})
-            },
-            body: formData,
-          })
-
-          if (!response.ok) {
-            throw new Error("Failed to submit audio response")
-          }
-
-          const data = await response.json()
-
-          // Check if interview was terminated
-          if (data.message && data.message.includes("terminated")) {
-            setIsInterviewTerminated(true)
-            return
-          }
-
-          setCurrentQuestion(data.question)
-          setUserResponse("")
-
-          // Handle any cheating alerts
-          if (data.alerts && data.alerts.length > 0) {
-            setWarnings(data.alerts)
-            setWarningCount((prev) => {
-              const newCount = prev + 1
-              if (newCount >= 3) {
-                setIsInterviewTerminated(true)
-              }
-              return newCount
-            })
-          }
-
-          // Set the transcribed text if available
-          if (data.user_text) {
-            setUserResponse(data.user_text)
-          }
-
-          playAudio()
-        } catch (error) {
-          console.error("Error submitting audio response:", error)
-        } finally {
-          setIsLoading(false)
-        }
-      }
-
-      mediaRecorder.start()
-      setIsRecording(true)
     } catch (error) {
-      console.error("Error starting recording:", error)
+      console.error("Error starting recording:", error);
     }
   }
 
   // Function to stop audio recording
   const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop()
-      setIsRecording(false)
-
-      // Stop all tracks in the stream
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop())
-      }
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.stop();
     }
+    setIsRecording(false);
   }
 
   // Function to play audio from the backend
@@ -390,9 +431,32 @@ export default function InterviewPage() {
         )}
 
         {/* Start Screen */}
-        {!interviewStarted && !isStartingInterview ? (
-          <LandingPage onStartInterview={startInterview} />
-        ) : isStartingInterview && !interviewStarted ? (
+        {!interviewStarted && !isStartingInterview && !isPreparingInterview ? (
+          <LandingPage onStartInterview={() => setIsPreparingInterview(true)} />
+        ) : isPreparingInterview ? (
+          <div className="flex flex-col items-center justify-center min-h-[60vh] bg-[#0B1120]/80 backdrop-blur-xl rounded-2xl border border-white/10 p-8 text-center max-w-2xl mx-auto shadow-2xl relative overflow-hidden">
+            <div className="absolute top-[-20%] left-[-10%] w-[300px] h-[300px] bg-blue-500/10 rounded-full blur-[80px]" />
+            <AlertTriangle className="w-16 h-16 text-blue-500 mb-6" />
+            <h2 className="text-3xl font-sora font-bold text-white mb-4">Interview Setup</h2>
+            <p className="text-slate-300 mb-8 text-lg">
+              You are about to start the AI Interview. Please ensure you are in a quiet, well-lit room. 
+              CipherEye requires <strong className="text-white">Camera and Microphone</strong> access to proceed.
+            </p>
+            <Button 
+              onClick={startInterview} 
+              className="bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-full px-8 py-6 text-lg shadow-[0_0_20px_rgba(59,130,246,0.5)] transition-all transform hover:scale-105"
+            >
+              Grant Permissions & Start
+            </Button>
+            <Button 
+              variant="ghost"
+              onClick={() => setIsPreparingInterview(false)}
+              className="mt-4 text-slate-400 hover:text-white"
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : isStartingInterview ? (
           <StartingScreen />
         ) : (
           // Main Interview Interface
@@ -419,11 +483,16 @@ export default function InterviewPage() {
                 <CardContent className="space-y-4">
                   <div className="relative rounded-lg overflow-hidden bg-black/20 aspect-video">
                     {interviewStarted && !isInterviewTerminated && (
-                      <img
-                        src={`${BACKEND_URL}/video_feed?t=${Date.now()}`}
-                        alt="Video Feed"
-                        className="w-full h-full object-cover"
-                      />
+                      <>
+                        <video 
+                          ref={videoRef}
+                          autoPlay 
+                          playsInline 
+                          muted 
+                          className="w-full h-full object-cover rounded-lg" 
+                        />
+                        <canvas ref={canvasRef} className="hidden" />
+                      </>
                     )}
 
                     {isInterviewTerminated && (
@@ -536,6 +605,17 @@ export default function InterviewPage() {
                               Submit Answer
                             </>
                           )}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            stopCameraAndWebSocket()
+                            setInterviewStarted(false)
+                            window.location.href = "/"
+                          }}
+                          className="bg-red-500/20 hover:bg-red-500/30 border-none text-red-500 ml-2"
+                        >
+                          End Interview
                         </Button>
                       </div>
                     </div>
