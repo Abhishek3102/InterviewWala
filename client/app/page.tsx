@@ -91,6 +91,8 @@ export default function InterviewPage() {
   const [profileImage, setProfileImage] = useState<string | null>(null)
   const [userName, setUserName] = useState<string | null>(null)
   const [processedImage, setProcessedImage] = useState<string | null>(null)
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null)
 
   // Refs for audio and video handling
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
@@ -212,6 +214,7 @@ export default function InterviewPage() {
 
       const data = await response.json()
       setCurrentQuestion(data.question)
+      setSessionId(data.session_id)
       setInterviewStarted(true)
       setWarnings([])
       setWarningCount(0)
@@ -235,6 +238,12 @@ export default function InterviewPage() {
     try {
       const formData = new FormData()
       formData.append("text_response", userResponse)
+      if (sessionId) {
+        formData.append("session_id", sessionId)
+      }
+      if (recordedAudioBlob) {
+        formData.append("audio_response", recordedAudioBlob, "recording.webm")
+      }
 
       const token = localStorage.getItem("cipher_token")
       const response = await fetch(`${API_URL}/submit_response`, {
@@ -259,6 +268,7 @@ export default function InterviewPage() {
 
       setCurrentQuestion(data.question)
       setUserResponse("")
+      setRecordedAudioBlob(null)
 
       // Handle any cheating alerts
       if (data.alerts && data.alerts.length > 0) {
@@ -283,6 +293,31 @@ export default function InterviewPage() {
   // Function to start real-time audio recording
   const startRecording = async () => {
     try {
+      setRecordedAudioBlob(null)
+      
+      let stream = streamRef.current
+      if (!stream) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+        streamRef.current = stream
+      }
+
+      // Start MediaRecorder to save audio
+      const mediaRecorder = new MediaRecorder(stream)
+      mediaRecorderRef.current = mediaRecorder
+      audioChunksRef.current = []
+
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          audioChunksRef.current.push(event.data)
+        }
+      }
+      mediaRecorder.onstop = () => {
+        const audioBlob = new Blob(audioChunksRef.current, { type: "audio/webm" })
+        setRecordedAudioBlob(audioBlob)
+      }
+      mediaRecorder.start()
+
+      // Start SpeechRecognition for real-time text
       const SpeechRecognition = window.SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (SpeechRecognition) {
         setUserResponse("") // Clear previous response
@@ -323,6 +358,9 @@ export default function InterviewPage() {
   const stopRecording = () => {
     if (speechRecognitionRef.current) {
       speechRecognitionRef.current.stop();
+    }
+    if (mediaRecorderRef.current && isRecording) {
+      mediaRecorderRef.current.stop();
     }
     setIsRecording(false);
   }

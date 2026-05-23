@@ -53,7 +53,10 @@ export function Navbar({ onStartInterview }: { onStartInterview?: () => void }) 
 
         <div className="flex items-center gap-4">
           {profileImage ? (
-            <div className="hidden md:flex items-center gap-3 bg-white/5 rounded-full p-1 pr-4 border border-white/10">
+            <div className="hidden md:flex items-center gap-3 bg-white/5 rounded-full p-1 pl-4 pr-4 border border-white/10">
+              <Link href="/history" className="text-sm font-medium text-slate-300 hover:text-blue-400 mr-2 transition-colors">
+                History
+              </Link>
               <div className="w-8 h-8 rounded-full overflow-hidden border border-blue-500/50">
                 <img src={profileImage} alt="Profile" className="w-full h-full object-cover" />
               </div>

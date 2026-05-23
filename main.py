@@ -7,11 +7,12 @@ import pythoncom
 from google import genai
 from google.genai import types
 from dotenv import load_dotenv
-from fastapi import FastAPI, UploadFile, Form, File, Depends, HTTPException, status, Header
+from fastapi import FastAPI, UploadFile, Form, File, Depends, HTTPException, status, Header, BackgroundTasks
 from fastapi.responses import StreamingResponse, JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import time
+import uuid
 from collections import deque, Counter
 import re
 from typing import Optional
@@ -213,15 +214,28 @@ interview_topics = [
 def speak_text(text):
     pythoncom.CoInitialize()
     engine = pyttsx3.init()
-    engine.save_to_file(text, "output.mp3")
+    filename = f"output_{uuid.uuid4().hex}.mp3"
+    engine.save_to_file(text, filename)
     engine.runAndWait()
-    with open("output.mp3", "rb") as f:
-        return f.read()
+    with open(filename, "rb") as f:
+        audio_data = f.read()
+    return audio_data, filename
+
+def upload_ai_audio_background(filename: str, document_id):
+    try:
+        upload_result = cloudinary.uploader.upload(filename, resource_type="video")
+        ai_audio_url = upload_result.get("secure_url")
+        history_collection.update_one({"_id": document_id}, {"$set": {"ai_audio_url": ai_audio_url}})
+    except Exception as e:
+        print(f"Failed to upload AI audio: {e}")
+    finally:
+        if os.path.exists(filename):
+            os.remove(filename)
 
 def generate_interview(initial_question=None):
     global interview_response, client
     api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key: return None
+    if not api_key: return None, None
     if not client: client = genai.Client(api_key=api_key)
 
     prompt_text = f"You are an AI Interview Assistant. Ask a question related to: {initial_question}\n\n{interview_description}"
@@ -230,29 +244,35 @@ def generate_interview(initial_question=None):
     response_text = "".join(chunk.text for chunk in response_stream if chunk.text)
     response_text = re.sub(r'[*#]', '', response_text)
     interview_response = response_text
-    speak_text(interview_response)
-    return response_text
+    _, filename = speak_text(interview_response)
+    return response_text, filename
 
 @app.post("/start_interview")
-def start_interview(authorization: str = Header(None)):
+def start_interview(background_tasks: BackgroundTasks, authorization: str = Header(None)):
     user = get_current_user(authorization) # Ensure auth
     global interview_started, warning_counter
         
     interview_started = True
     warning_counter = 0
 
-    question = generate_interview(random.choice(interview_topics))
+    question, audio_filename = generate_interview(random.choice(interview_topics))
+    session_id = str(uuid.uuid4())
     
     # Save initial question to history
-    history_collection.insert_one({
+    result = history_collection.insert_one({
+        "session_id": session_id,
         "user_email": user["email"],
         "question": question,
         "user_text": "",
-        "audio_url": "",
+        "user_audio_url": "",
+        "ai_audio_url": "",
         "timestamp": datetime.utcnow()
     })
+
+    if audio_filename:
+        background_tasks.add_task(upload_ai_audio_background, audio_filename, result.inserted_id)
     
-    return {"question": question}
+    return {"question": question, "session_id": session_id}
 
 def get_audio_response(audio_file):
     recognizer = sr.Recognizer()
@@ -263,51 +283,48 @@ def get_audio_response(audio_file):
     except:
         return "Could not understand audio."
 
+def upload_user_audio_background(temp_filename: str, session_id: str, document_id):
+    try:
+        upload_result = cloudinary.uploader.upload(temp_filename, resource_type="video")
+        user_audio_url = upload_result.get("secure_url")
+        history_collection.update_one({"_id": document_id}, {"$set": {"user_audio_url": user_audio_url}})
+    except Exception as e:
+        print(f"Failed to upload User audio: {e}")
+    finally:
+        if os.path.exists(temp_filename):
+            os.remove(temp_filename)
+
 @app.post("/submit_response")
 async def submit_response(
+    background_tasks: BackgroundTasks,
+    session_id: str = Form(...),
     text_response: Optional[str] = Form(None),
     audio_response: Optional[UploadFile] = File(None),
     authorization: str = Header(None)
 ):
     user = get_current_user(authorization)
-    global cap, warning_counter, interview_response
+    global cap, warning_counter, interview_response, client
 
     if not interview_started:
         raise HTTPException(status_code=400, detail="Interview not started")
 
-    user_text = ""
-    audio_url = ""
-
-    if audio_response:
-        temp_filename = f"temp_{int(time.time())}.webm"
-        with open(temp_filename, "wb") as buffer:
-            buffer.write(await audio_response.read())
-        
-        try:
-            from pydub import AudioSegment
-            audio = AudioSegment.from_file(temp_filename)
-            wav_filename = f"temp_{int(time.time())}.wav"
-            audio.export(wav_filename, format="wav")
-            user_text = get_audio_response(wav_filename)
-            
-            # Upload to Cloudinary
-            upload_result = cloudinary.uploader.upload(wav_filename, resource_type="video")
-            audio_url = upload_result.get("secure_url")
-            
-            os.remove(temp_filename)
-            os.remove(wav_filename)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e))
-    elif text_response:
-        user_text = text_response
-    else:
-        raise HTTPException(status_code=400, detail="No response received")
+    user_text = text_response if text_response else ""
 
     if user_text.lower() == "exit":
         if cap is not None:
             cap.release()
             cap = None
         return {"message": "Interview ended"}
+
+    # Find the latest document for this session to update the user's answer
+    latest_doc = history_collection.find_one({"session_id": session_id, "user_email": user["email"]}, sort=[("timestamp", -1)])
+    if latest_doc:
+        history_collection.update_one({"_id": latest_doc["_id"]}, {"$set": {"user_text": user_text}})
+        if audio_response:
+            temp_filename = f"temp_user_{uuid.uuid4().hex}.webm"
+            with open(temp_filename, "wb") as buffer:
+                buffer.write(await audio_response.read())
+            background_tasks.add_task(upload_user_audio_background, temp_filename, session_id, latest_doc["_id"])
 
     # Check Cheating
     cheating_alerts = monitor.check_for_cheating()
@@ -323,18 +340,22 @@ async def submit_response(
 
     if follow_up_response_text:
         interview_response = re.sub(r'[*#]', '', follow_up_response_text)
-        speak_text(interview_response)
+        _, audio_filename = speak_text(interview_response)
         
-        # Save interaction to MongoDB
-        history_collection.insert_one({
+        # Save new question to history
+        result = history_collection.insert_one({
+            "session_id": session_id,
             "user_email": user["email"],
             "question": interview_response,
-            "user_text": user_text,
-            "audio_url": audio_url,
-            "alerts": cheating_alerts,
+            "user_text": "",
+            "user_audio_url": "",
+            "ai_audio_url": "",
             "timestamp": datetime.utcnow()
         })
         
+        if audio_filename:
+            background_tasks.add_task(upload_ai_audio_background, audio_filename, result.inserted_id)
+
         return {"question": interview_response, "alerts": cheating_alerts, "user_text": user_text}
     else:
         raise HTTPException(status_code=500, detail="Failed to generate follow-up question")
@@ -395,8 +416,43 @@ async def websocket_video(websocket: WebSocket):
 
 @app.get("/audio")
 def get_audio():
-    audio_data = speak_text(interview_response)
+    audio_data, filename = speak_text(interview_response)
+    if os.path.exists(filename):
+        os.remove(filename)
     return Response(content=audio_data, media_type="audio/mpeg")
+
+@app.get("/history")
+def get_history(authorization: str = Header(None)):
+    user = get_current_user(authorization)
+    
+    # Find all interactions for this user
+    cursor = history_collection.find({"user_email": user["email"]}).sort("timestamp", -1)
+    
+    # Group by session_id
+    sessions = {}
+    for doc in cursor:
+        sess_id = doc.get("session_id", "legacy")
+        if sess_id not in sessions:
+            sessions[sess_id] = {
+                "session_id": sess_id,
+                "timestamp": doc["timestamp"].isoformat(),
+                "date": doc["timestamp"].strftime("%Y-%m-%d"),
+                "interactions": []
+            }
+        
+        sessions[sess_id]["interactions"].append({
+            "question": doc.get("question", ""),
+            "user_text": doc.get("user_text", ""),
+            "ai_audio_url": doc.get("ai_audio_url", ""),
+            "user_audio_url": doc.get("user_audio_url", doc.get("audio_url", "")), # Fallback for old schema
+            "timestamp": doc["timestamp"].isoformat()
+        })
+    
+    # Sort interactions chronologically within each session
+    for sess_id in sessions:
+        sessions[sess_id]["interactions"].reverse()
+        
+    return list(sessions.values())
 
 if __name__ == "__main__":
     import uvicorn
