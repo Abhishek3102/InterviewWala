@@ -40,10 +40,12 @@ export interface ButtonProps
   asChild?: boolean
 }
 
+const MotionButton = motion.create("button")
+const MotionSlot = motion.create(Slot)
+
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, ...props }, ref) => {
-    const Comp = asChild ? Slot : "button"
-    const MotionComp = motion.create(Comp as any)
+    const MotionComp = asChild ? MotionSlot : MotionButton
 
     return (
       <MotionComp
@@ -51,7 +53,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         whileTap={{ scale: 0.95 }}
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
-        {...props}
+        {...props as any}
       />
     )
   }

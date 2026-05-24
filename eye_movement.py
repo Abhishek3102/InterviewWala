@@ -21,7 +21,7 @@ def detect_pupil(eye_region):
 def process_eye_movement(frame):
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     faces = detector(gray)
-    gaze_direction = "Looking Center"
+    gaze_direction = "Face Not Detected" if len(faces) == 0 else "Looking Center"
 
     for face in faces:
         landmarks = predictor(gray, face)
@@ -53,15 +53,15 @@ def process_eye_movement(frame):
             eye_height = left_eye_rect[3]
             norm_ly, norm_ry = ly / eye_height, ry / eye_height
             
-            # Relaxed Gaze Detection Thresholds
-            # Center zone is now wider (25% to 75% horizontally, 20% to 70% vertically)
-            if lx < eye_width * 0.25 and rx < eye_width * 0.25:
+            # Highly Relaxed Gaze Detection Thresholds
+            # Center zone is now extremely wide (15% to 85% horizontally, 15% to 85% vertically)
+            if lx < eye_width * 0.15 and rx < eye_width * 0.15:
                 gaze_direction = "Looking Left"
-            elif lx > eye_width * 0.75 and rx > eye_width * 0.75:
+            elif lx > eye_width * 0.85 and rx > eye_width * 0.85:
                 gaze_direction = "Looking Right"
-            elif norm_ly < 0.20 and norm_ry < 0.20:
+            elif norm_ly < 0.15 and norm_ry < 0.15:
                 gaze_direction = "Looking Up"
-            elif norm_ly > 0.70 and norm_ry > 0.70:
+            elif norm_ly > 0.85 and norm_ry > 0.85:
                 gaze_direction = "Looking Down"
             else:
                 gaze_direction = "Looking Center"

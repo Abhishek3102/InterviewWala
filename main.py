@@ -149,44 +149,76 @@ def login(user: UserLogin):
 # Interview Globals
 class CheatingMonitor:
     def __init__(self):
-        self.history = deque(maxlen=30)
+        # 3 FPS * 6 seconds = 18 frames. We use 20 to be safe.
+        self.history = deque(maxlen=20)
         self.frame_count = 0
-        self.confirmed_alerts = []
+        
+        self.current_alerts = []
+        
+        # Persist object and face alerts across the % 5 skipped frames
+        self.last_faces = 1
+        self.last_objects = []
 
     def update(self, gaze, head, faces, objects):
         self.frame_count += 1
+        
+        if self.frame_count % 5 == 0:
+            self.last_faces = faces
+            self.last_objects = objects
+        else:
+            faces = self.last_faces
+            objects = self.last_objects
+
         if gaze == "Looking Center":
             gaze = "Looking at Screen"
+            
         self.history.append({
             "gaze": gaze,
             "head": head,
             "faces": faces,
             "objects": objects
         })
+        
+        self.current_alerts = []
+        
+        # Need at least 10 frames to start judging
+        if len(self.history) < 10:
+            return
 
-    def check_for_cheating(self):
-        if len(self.history) < 10: return []
-        alerts = []
-        gaze_counts = Counter(h["gaze"] for h in self.history)
-        most_common_gaze, count = gaze_counts.most_common(1)[0]
-        if most_common_gaze != "Looking at Screen" and count > len(self.history) * 0.6:
-             alerts.append(f"Sustained Gaze Detected: {most_common_gaze}")
-
+        # 1. Head Pose 6-second rule (tolerates jitter)
         head_counts = Counter(h["head"] for h in self.history)
-        most_common_head, count = head_counts.most_common(1)[0]
-        if most_common_head != "Looking at Screen" and count > len(self.history) * 0.6:
-             alerts.append(f"Sustained Head Movement: {most_common_head}")
-
+        most_common_head, h_count = head_counts.most_common(1)[0]
+        if most_common_head not in ["Looking at Screen", "Face Not Detected"] and h_count >= len(self.history) * 0.7:
+            self.current_alerts.append(f"Sustained Head Movement ({most_common_head})")
+            
+        # 2. Gaze 6-second rule (tolerates jitter)
+        gaze_counts = Counter(h["gaze"] for h in self.history)
+        most_common_gaze, g_count = gaze_counts.most_common(1)[0]
+        if most_common_gaze not in ["Looking at Screen", "Face Not Detected"] and g_count >= len(self.history) * 0.7:
+            self.current_alerts.append(f"Sustained Gaze ({most_common_gaze})")
+            
+        # 3. Missing Face Rule
+        missing_face_count = sum(1 for h in self.history if h["head"] == "Face Not Detected")
+        if missing_face_count >= len(self.history) * 0.7:
+            self.current_alerts.append("Face Not Detected for >6s")
+            
+        # 4. Multiple Faces
         face_counts = [h["faces"] for h in self.history]
         if sum(1 for f in face_counts if f > 1) > len(self.history) * 0.5:
-             alerts.append("Multiple Faces Detected persistently")
-
-        all_objects = [obj for h in self.history for obj in h["objects"]]
+            self.current_alerts.append("Multiple Faces Detected")
+            
+        # 5. Cheating Objects (Persist instantly if seen recently)
+        all_objects = [obj for h in list(self.history)[-5:] for obj in h["objects"]]
         if all_objects:
-            unique_objects = list(set(all_objects))
-            alerts.extend(unique_objects)
+            self.current_alerts.extend(list(set(all_objects)))
 
-        return list(set(alerts))
+    def get_alerts(self):
+        alerts = list(set(self.current_alerts))
+        print(f"DEBUG: frame_count={self.frame_count}, history_len={len(self.history)}, alerts={alerts}")
+        return alerts
+
+    def check_for_cheating(self):
+        return list(set(self.current_alerts))
 
 monitor = CheatingMonitor()
 cap = None
@@ -392,6 +424,7 @@ async def websocket_video(websocket: WebSocket):
                      frame, face_count = detect_multiple_faces(frame)
                      frame, object_alerts = detect_cheating_objects(frame)
             except Exception as e:
+                print(f"Frame processing error: {e}")
                 gaze_direction = "Looking at Screen"
                 head_direction = "Looking at Screen"
                 face_count = 1

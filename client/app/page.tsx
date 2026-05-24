@@ -97,13 +97,45 @@ export default function InterviewPage() {
   // Refs for audio and video handling
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
+  const speechRecognitionRef = useRef<any>(null)
+  const manualStopRef = useRef<boolean>(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
   const intervalRef = useRef<NodeJS.Timeout | null>(null)
-  const speechRecognitionRef = useRef<any>(null)
+  const previousWarningCountRef = useRef<number>(0)
+
+  const playAlertSound = () => {
+    try {
+      const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioContext) return;
+      const audioCtx = new AudioContext();
+      const oscillator = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+      
+      oscillator.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      
+      oscillator.type = 'sine';
+      oscillator.frequency.value = 800; // 800 Hz beep
+      
+      gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime); // Low volume
+      
+      oscillator.start();
+      oscillator.stop(audioCtx.currentTime + 0.3); // Play for 0.3 seconds
+    } catch (e) {
+      console.error("Audio playback failed", e);
+    }
+  };
+
+  useEffect(() => {
+    if (warningCount > previousWarningCountRef.current) {
+       playAlertSound();
+    }
+    previousWarningCountRef.current = warningCount;
+  }, [warningCount])
 
   // Check if backend is running on component mount
   useEffect(() => {
@@ -156,7 +188,7 @@ export default function InterviewPage() {
               const ctx = canvas.getContext('2d')
               if (ctx) {
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-                const dataUrl = canvas.toDataURL('image/jpeg', 0.5)
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
                 ws.send(dataUrl)
               }
             }
@@ -339,11 +371,19 @@ export default function InterviewPage() {
           setUserResponse(finalTranscripts + interimTranscript);
         };
 
+        // Do not auto-stop on silence
         recognition.onend = () => {
-          setIsRecording(false);
+          if (!manualStopRef.current) {
+            try {
+               recognition.start()
+            } catch(e) {}
+          } else {
+            setIsRecording(false);
+          }
         };
         
         speechRecognitionRef.current = recognition;
+        manualStopRef.current = false;
         recognition.start();
         setIsRecording(true);
       } else {
@@ -356,13 +396,14 @@ export default function InterviewPage() {
 
   // Function to stop audio recording
   const stopRecording = () => {
+    manualStopRef.current = true;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
+      mediaRecorderRef.current.stop()
+    }
     if (speechRecognitionRef.current) {
-      speechRecognitionRef.current.stop();
+      speechRecognitionRef.current.stop()
     }
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
-    }
-    setIsRecording(false);
+    setIsRecording(false)
   }
 
   // Function to play audio from the backend
