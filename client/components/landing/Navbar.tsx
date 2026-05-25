@@ -3,8 +3,10 @@ import { motion } from "framer-motion";
 import { Eye, Shield, Activity, Menu, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import Link from "next/link";
+import { useSoundEffects } from "@/hooks/useSoundEffects";
 
 export function Navbar({ onStartInterview }: { onStartInterview?: () => void }) {
+  const { playSound } = useSoundEffects();
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
 
@@ -43,12 +45,21 @@ export function Navbar({ onStartInterview }: { onStartInterview?: () => void }) 
         </div>
 
         <div className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-300">
-          <a href="#features" className="hover:text-blue-400 transition-colors">Features</a>
-          <a href="#how-it-works" className="hover:text-blue-400 transition-colors">How it Works</a>
-          <a href="#tech-stack" className="hover:text-blue-400 transition-colors">Tech Stack</a>
-          <a href="#security" className="hover:text-blue-400 transition-colors flex items-center gap-1">
+          <a href="#features" onMouseEnter={() => playSound('hover')} className="hover:text-blue-400 transition-colors">Features</a>
+          <a href="#tech-stack" onMouseEnter={() => playSound('hover')} className="hover:text-blue-400 transition-colors">Technology</a>
+          <a href="#security" onMouseEnter={() => playSound('hover')} className="hover:text-blue-400 transition-colors flex items-center gap-1">
             <Shield className="w-4 h-4" /> Security
           </a>
+          <button 
+            onMouseEnter={() => playSound('hover')}
+            onClick={() => {
+              playSound('click');
+              document.getElementById("architecture-modal")?.showModal();
+            }} 
+            className="hover:text-blue-400 transition-colors"
+          >
+            Documentation
+          </button>
         </div>
 
         <div className="flex items-center gap-4">

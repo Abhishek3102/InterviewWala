@@ -10,6 +10,10 @@ import { StatsSection } from "./StatsSection";
 import { TechStack } from "./TechStack";
 import { Security } from "./Security";
 import { Footer } from "./Footer";
+import { ArchitectureDocsModal } from "./ArchitectureDocsModal";
+import { LiveAnalyticsPreview } from "./LiveAnalyticsPreview";
+import { InterviewReportPreview } from "./InterviewReportPreview";
+import { BuiltFor } from "./BuiltFor";
 
 interface LandingPageProps {
   onStartInterview: () => void;
@@ -29,13 +33,23 @@ export function LandingPage({ onStartInterview }: LandingPageProps) {
       
       {/* 3. The Threat (Live Intelligence) */}
       <ThreatDetection />
+
+      {/* 4. Real Data Preview */}
+      <LiveAnalyticsPreview />
       
-      {/* 4. The Tech Depth */}
+      {/* 5. The Tech Depth */}
       <Architecture />
       
-      {/* 5. The Proof / Stats */}
+      {/* 6. AI Report Preview */}
+      <InterviewReportPreview />
+      
+      {/* 7. The Proof / Stats */}
       <StatsSection />
       <FeatureCards />
+      
+      {/* 8. Built For */}
+      <BuiltFor />
+      
       <TechStack />
       
       {/* 6. The Trust */}
@@ -43,6 +57,8 @@ export function LandingPage({ onStartInterview }: LandingPageProps) {
       
       {/* 7. Footer */}
       <Footer />
+
+      <ArchitectureDocsModal />
     </div>
   );
 }

@@ -2,8 +2,10 @@ import React from "react";
 import { motion } from "framer-motion";
 import { Play, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { useSoundEffects } from "@/hooks/useSoundEffects";
 
 export function HeroSection({ onStartInterview }: { onStartInterview: () => void }) {
+  const { playSound } = useSoundEffects();
   return (
     <section className="relative min-h-screen flex items-center pt-24 pb-12 overflow-hidden z-10">
       <div className="max-w-7xl mx-auto px-6 grid lg:grid-cols-2 gap-12 items-center">
@@ -20,33 +22,42 @@ export function HeroSection({ onStartInterview }: { onStartInterview: () => void
           </div>
           
           <h1 className="text-5xl lg:text-7xl font-bold font-sora tracking-tight leading-[1.1]">
-            Secure <br />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-300 to-emerald-400">
-              Remote Hiring
-            </span> <br />
-            Infrastructure
+            <span className="text-white">Remote Interviews</span> <br />
+            Were Never Designed <br />
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-400 via-rose-400 to-orange-400">
+              To Be Trusted.
+            </span>
           </h1>
           
           <p className="text-lg text-slate-400 max-w-xl font-inter leading-relaxed">
-            Protect the integrity of your technical assessments with autonomous AI surveillance. Real-time gaze tracking, device detection, and behavioral analysis.
+            CipherEye AI autonomously monitors behavioral integrity using gaze tracking, computer vision, and adaptive intelligence.
           </p>
           
           <div className="flex flex-wrap items-center gap-4 pt-4">
             <Button 
-              onClick={onStartInterview}
+              onMouseEnter={() => playSound('hover')}
+              onClick={() => {
+                playSound('click');
+                onStartInterview();
+              }}
               size="lg"
               className="group relative bg-blue-600 hover:bg-blue-500 hover:cursor-pointer text-white font-semibold rounded-full px-8 h-14 overflow-hidden transition-all duration-300 hover:scale-105 hover:shadow-[0_0_30px_rgba(59,130,246,0.5)] border border-blue-400/50"
             >
               <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]" />
               <Play className="w-5 h-5 mr-2" />
-              Start Live Demo
+              Start Live Interview
             </Button>
             <Button 
               variant="outline" 
               size="lg"
               className="bg-white/5 hover:bg-white/10 border-white/10 hover:cursor-pointer text-white rounded-full px-8 h-14 transition-all duration-300 hover:border-white/20"
+              onMouseEnter={() => playSound('hover')}
+              onClick={() => {
+                playSound('click');
+                document.getElementById("architecture-modal")?.showModal();
+              }}
             >
-              View Documentation
+              Explore Architecture
             </Button>
           </div>
         </motion.div>

@@ -3,10 +3,10 @@ import { motion } from "framer-motion";
 import { XCircle, CheckCircle2 } from "lucide-react";
 
 const comparisons = [
-  { feature: "Cheating Detection", old: "None / Manual review", new: "Real-time AI surveillance" },
+  { feature: "Cheating Detection", old: "Passive / Manual review", new: "Real-time AI surveillance" },
   { feature: "Interview Style", old: "Static question banks", new: "Adaptive generative AI" },
-  { feature: "Behavioral Analysis", old: "Subjective human feel", new: "Gaze + pose intelligence" },
-  { feature: "Evaluation Speed", old: "Days for human feedback", new: "Instant autonomous report" },
+  { feature: "Evaluation Speed", old: "Delayed human feedback", new: "Instant autonomous report" },
+  { feature: "Trust Verification", old: "Subjective human feel", new: "Gaze + pose intelligence" },
 ];
 
 export function WhyItFails() {
@@ -15,10 +15,10 @@ export function WhyItFails() {
       <div className="max-w-7xl mx-auto px-6">
         <div className="text-center mb-16 space-y-4">
           <h2 className="text-3xl md:text-5xl font-bold font-sora text-white">
-            Why Traditional Platforms Fail
+            Why We Are <span className="text-blue-400">Different</span>
           </h2>
           <p className="text-slate-400 max-w-2xl mx-auto font-inter">
-            Remote interviews are vulnerable to sophisticated cheating. We built a system that actively fights back.
+            Traditional platforms rely on passive monitoring and static questions. CipherEye AI actively fights back with autonomous intelligence.
           </p>
         </div>
 
