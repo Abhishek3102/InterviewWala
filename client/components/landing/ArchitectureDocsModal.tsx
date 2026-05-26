@@ -75,22 +75,12 @@ export function ArchitectureDocsModal() {
             <h3 className="text-xl font-semibold text-white flex items-center gap-2">
               <span className="text-blue-400">02.</span> Pipeline Architecture
             </h3>
-            <div className="bg-black/50 border border-white/10 rounded-xl p-6 font-mono text-sm text-cyan-300/80">
-              <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-                <div className="p-4 border border-blue-500/30 rounded bg-blue-900/20 text-center w-full">Client (React)</div>
-                <span className="hidden md:block">→ WS/WSS →</span>
-                <span className="block md:hidden">↓</span>
-                <div className="p-4 border border-emerald-500/30 rounded bg-emerald-900/20 text-center w-full">Flask API Hub</div>
-                <span className="hidden md:block">→ Base64 →</span>
-                <span className="block md:hidden">↓</span>
-                <div className="p-4 border border-purple-500/30 rounded bg-purple-900/20 text-center w-full">OpenCV Matrix</div>
-              </div>
-              <div className="mt-8 grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="p-3 border border-white/10 rounded text-center text-xs">Eye Tracking</div>
-                <div className="p-3 border border-white/10 rounded text-center text-xs">Head Pose</div>
-                <div className="p-3 border border-white/10 rounded text-center text-xs">YOLO Objects</div>
-                <div className="p-3 border border-white/10 rounded text-center text-xs">Face Count</div>
-              </div>
+            <div className="bg-[#050816]/50 border border-white/10 rounded-xl p-4 overflow-hidden shadow-2xl">
+              <img 
+                src="/mermaid-diagram.png" 
+                alt="Pipeline Architecture Diagram" 
+                className="w-full h-auto object-contain rounded-lg border border-white/5 opacity-90 hover:opacity-100 transition-opacity" 
+              />
             </div>
           </section>
 

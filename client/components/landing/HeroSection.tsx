@@ -21,7 +21,7 @@ export function HeroSection({ onStartInterview }: { onStartInterview: () => void
             <span className="text-sm font-medium text-slate-300">Enterprise-Grade AI Proctoring</span>
           </div>
           
-          <h1 className="text-5xl lg:text-7xl font-bold font-sora tracking-tight leading-[1.1]">
+          <h1 className="text-4xl lg:text-5xl xl:text-6xl font-bold font-sora tracking-tight leading-[1.2]">
             <span className="text-white">Remote Interviews</span> <br />
             Were Never Designed <br />
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-400 via-rose-400 to-orange-400">
@@ -67,7 +67,7 @@ export function HeroSection({ onStartInterview }: { onStartInterview: () => void
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.8, delay: 0.2, ease: "easeOut" }}
-          className="relative lg:h-[600px] flex flex-col items-center justify-center perspective-[2000px] pt-12"
+          className="relative lg:h-[600px] flex flex-col items-center justify-center perspective-[2000px] pt-12 lg:translate-x-8 xl:translate-x-16"
         >
           {/* Entire Laptop Container */}
           <motion.div 
