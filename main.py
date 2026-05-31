@@ -557,6 +557,13 @@ def get_history(authorization: str = Header(None)):
             "interactions": interactions
         }
         
+    # Fetch reports and attach them
+    reports_cursor = db["reports"].find({"user_email": user["email"]})
+    reports_dict = {doc["session_id"]: doc.get("report", {}) for doc in reports_cursor}
+    
+    for sess_id in sessions:
+        sessions[sess_id]["report"] = reports_dict.get(sess_id, None)
+        
     # Sort all sessions by timestamp descending
     return sorted(list(sessions.values()), key=lambda x: x["timestamp"], reverse=True)
 

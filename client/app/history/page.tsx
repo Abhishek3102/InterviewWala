@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ChevronLeft, ChevronRight, Calendar, Clock, PlayCircle, StopCircle, ArrowLeft, Mic } from "lucide-react";
+import { ChevronLeft, ChevronRight, Calendar, Clock, PlayCircle, StopCircle, ArrowLeft, Mic, Brain, ShieldCheck, User as UserIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -22,6 +22,7 @@ interface Session {
   date: string;
   timestamp: string;
   interactions: Interaction[];
+  report?: any;
 }
 
 export default function HistoryPage() {
@@ -29,6 +30,7 @@ export default function HistoryPage() {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [activeTabs, setActiveTabs] = useState<Record<string, 'qa' | 'report'>>({});
 
   // Audio state
   const [playingAudio, setPlayingAudio] = useState<HTMLAudioElement | null>(null);
@@ -195,74 +197,148 @@ export default function HistoryPage() {
                       <h2 className="text-2xl font-bold text-white mb-6 font-sora">
                         Sessions for {new Date(selectedDateStr).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
                       </h2>
-                      {selectedSessions.map((session, sIdx) => (
+                      {selectedSessions.map((session, sIdx) => {
+                        const activeTab = activeTabs[session.session_id] || 'qa';
+                        const report = session.report;
+                        
+                        return (
                         <Card key={session.session_id} className="bg-white/5 border-white/10 backdrop-blur-xl overflow-hidden">
-                          <div className="bg-blue-600/20 px-6 py-3 border-b border-blue-500/20 flex items-center justify-between">
-                            <span className="font-semibold text-blue-300 flex items-center gap-2">
-                              <Clock className="w-4 h-4" /> 
-                              {new Date(session.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                            <span className="text-xs text-slate-400 font-mono opacity-60">ID: {session.session_id.substring(0,8)}</span>
+                          <div className="bg-blue-600/20 px-6 py-3 border-b border-blue-500/20 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div className="flex items-center justify-between w-full md:w-auto">
+                              <span className="font-semibold text-blue-300 flex items-center gap-2">
+                                <Clock className="w-4 h-4" /> 
+                                {new Date(session.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                              <span className="text-xs text-slate-400 font-mono opacity-60 md:ml-4">ID: {session.session_id.substring(0,8)}</span>
+                            </div>
+                            
+                            {report && (
+                              <div className="flex bg-black/20 p-1 rounded-lg">
+                                <button 
+                                  onClick={() => setActiveTabs(prev => ({ ...prev, [session.session_id]: 'qa' }))}
+                                  className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${activeTab === 'qa' ? 'bg-blue-500 text-white' : 'text-slate-400 hover:text-white'}`}
+                                >
+                                  Q&A History
+                                </button>
+                                <button 
+                                  onClick={() => setActiveTabs(prev => ({ ...prev, [session.session_id]: 'report' }))}
+                                  className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-2 ${activeTab === 'report' ? 'bg-purple-500 text-white' : 'text-slate-400 hover:text-white'}`}
+                                >
+                                  Final AI Assessment
+                                </button>
+                              </div>
+                            )}
                           </div>
                           <CardContent className="p-0">
-                            {session.interactions.map((interaction, iIdx) => (
-                              <div key={iIdx} className="p-6 border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition-colors">
-                                {/* AI Question */}
-                                <div className="mb-6">
-                                  <div className="flex items-start gap-4">
-                                    <div className="bg-purple-500/20 p-2 rounded-full border border-purple-500/30 mt-1 shrink-0">
-                                      <img src="/ai-avatar.png" alt="AI" className="w-5 h-5 opacity-80" onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.parentElement!.innerHTML = '🤖'; }} />
+                            {activeTab === 'qa' ? (
+                              <div>
+                                {session.interactions.map((interaction, iIdx) => (
+                                  <div key={iIdx} className="p-6 border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition-colors">
+                                    {/* AI Question */}
+                                    <div className="mb-6">
+                                      <div className="flex items-start gap-4">
+                                        <div className="bg-purple-500/20 p-2 rounded-full border border-purple-500/30 mt-1 shrink-0">
+                                          <img src="/ai-avatar.png" alt="AI" className="w-5 h-5 opacity-80" onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.parentElement!.innerHTML = '🤖'; }} />
+                                        </div>
+                                        <div className="flex-1">
+                                          <h4 className="text-sm font-medium text-purple-400 mb-1">AI Interviewer</h4>
+                                          <p className="text-slate-200 text-sm leading-relaxed">{interaction.question}</p>
+                                          
+                                          {interaction.ai_audio_url && (
+                                            <Button 
+                                              variant="ghost" 
+                                              size="sm" 
+                                              className={`mt-2 ${playingUrl === interaction.ai_audio_url ? 'text-blue-400 bg-blue-500/10' : 'text-slate-400 hover:text-blue-300 hover:bg-white/5'}`}
+                                              onClick={() => playAudio(interaction.ai_audio_url)}
+                                            >
+                                              {playingUrl === interaction.ai_audio_url ? <StopCircle className="w-4 h-4 mr-2 animate-pulse" /> : <PlayCircle className="w-4 h-4 mr-2" />}
+                                              {playingUrl === interaction.ai_audio_url ? 'Playing Question...' : 'Listen to Question'}
+                                            </Button>
+                                          )}
+                                        </div>
+                                      </div>
                                     </div>
-                                    <div className="flex-1">
-                                      <h4 className="text-sm font-medium text-purple-400 mb-1">AI Interviewer</h4>
-                                      <p className="text-slate-200 text-sm leading-relaxed">{interaction.question}</p>
-                                      
-                                      {interaction.ai_audio_url && (
-                                        <Button 
-                                          variant="ghost" 
-                                          size="sm" 
-                                          className={`mt-2 ${playingUrl === interaction.ai_audio_url ? 'text-blue-400 bg-blue-500/10' : 'text-slate-400 hover:text-blue-300 hover:bg-white/5'}`}
-                                          onClick={() => playAudio(interaction.ai_audio_url)}
-                                        >
-                                          {playingUrl === interaction.ai_audio_url ? <StopCircle className="w-4 h-4 mr-2 animate-pulse" /> : <PlayCircle className="w-4 h-4 mr-2" />}
-                                          {playingUrl === interaction.ai_audio_url ? 'Playing Question...' : 'Listen to Question'}
-                                        </Button>
-                                      )}
+
+                                    {/* User Answer */}
+                                    <div className="flex items-start gap-4 pl-8 md:pl-12">
+                                      <div className="bg-blue-500/20 p-2 rounded-full border border-blue-500/30 mt-1 shrink-0">
+                                        <Mic className="w-5 h-5 text-blue-400" />
+                                      </div>
+                                      <div className="flex-1 bg-black/20 rounded-xl p-4 border border-white/5 relative">
+                                        <h4 className="text-sm font-medium text-blue-400 mb-2">Your Answer</h4>
+                                        {interaction.user_text ? (
+                                          <p className="text-slate-300 text-sm leading-relaxed italic">"{interaction.user_text}"</p>
+                                        ) : (
+                                          <p className="text-slate-500 text-sm italic">No text response recorded.</p>
+                                        )}
+
+                                        {interaction.user_audio_url && (
+                                          <Button 
+                                            variant="ghost" 
+                                            size="sm" 
+                                            className={`mt-3 border border-white/5 ${playingUrl === interaction.user_audio_url ? 'text-blue-400 bg-blue-500/10' : 'text-slate-400 bg-white/5 hover:text-white hover:bg-white/10'}`}
+                                            onClick={() => playAudio(interaction.user_audio_url)}
+                                          >
+                                            {playingUrl === interaction.user_audio_url ? <StopCircle className="w-4 h-4 mr-2 animate-pulse" /> : <PlayCircle className="w-4 h-4 mr-2" />}
+                                            {playingUrl === interaction.user_audio_url ? 'Playing Answer...' : 'Listen to Answer'}
+                                          </Button>
+                                        )}
+                                      </div>
                                     </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="p-8">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                  <div className="bg-black/20 border border-white/5 rounded-xl p-6">
+                                    <div className="flex items-center gap-3 mb-4">
+                                      <Brain className="text-blue-400" />
+                                      <h3 className="font-semibold text-white">Technical Review</h3>
+                                    </div>
+                                    <div className="space-y-3">
+                                      {Object.entries(report?.technical_skills || {}).map(([skill, level]: any) => (
+                                        <div key={skill} className="flex justify-between items-center">
+                                          <span className="text-slate-400 text-sm">{skill}</span>
+                                          <span className="text-white text-sm font-medium">{level}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                  
+                                  <div className="bg-black/20 border border-white/5 rounded-xl p-6">
+                                    <div className="flex items-center gap-3 mb-4">
+                                      <UserIcon className="text-purple-400" />
+                                      <h3 className="font-semibold text-white">Behavioral Review</h3>
+                                    </div>
+                                    <p className="text-slate-300 text-sm leading-relaxed mb-4">{report?.behavioral}</p>
+                                    <p className="text-slate-400 text-xs italic">{report?.communication}</p>
                                   </div>
                                 </div>
-
-                                {/* User Answer */}
-                                <div className="flex items-start gap-4 pl-8 md:pl-12">
-                                  <div className="bg-blue-500/20 p-2 rounded-full border border-blue-500/30 mt-1 shrink-0">
-                                    <Mic className="w-5 h-5 text-blue-400" />
+                                
+                                <div className="mt-6 flex flex-col md:flex-row gap-6">
+                                  <div className="bg-black/20 border border-white/5 rounded-xl p-6 flex-1">
+                                    <div className="flex items-center gap-3 mb-4">
+                                      <ShieldCheck className="text-emerald-400" />
+                                      <h3 className="font-semibold text-white">Integrity & Voice</h3>
+                                    </div>
+                                    <p className="text-slate-300 text-sm leading-relaxed mb-4">{report?.integrity_monitoring}</p>
+                                    <div className="bg-white/5 rounded-lg p-3 flex justify-between items-center">
+                                      <span className="text-slate-400 text-sm">Confidence Score</span>
+                                      <span className="text-emerald-400 font-bold">{report?.overall_confidence}</span>
+                                    </div>
                                   </div>
-                                  <div className="flex-1 bg-black/20 rounded-xl p-4 border border-white/5 relative">
-                                    <h4 className="text-sm font-medium text-blue-400 mb-2">Your Answer</h4>
-                                    {interaction.user_text ? (
-                                      <p className="text-slate-300 text-sm leading-relaxed italic">"{interaction.user_text}"</p>
-                                    ) : (
-                                      <p className="text-slate-500 text-sm italic">No text response recorded.</p>
-                                    )}
-
-                                    {interaction.user_audio_url && (
-                                      <Button 
-                                        variant="ghost" 
-                                        size="sm" 
-                                        className={`mt-3 border border-white/5 ${playingUrl === interaction.user_audio_url ? 'text-blue-400 bg-blue-500/10' : 'text-slate-400 bg-white/5 hover:text-white hover:bg-white/10'}`}
-                                        onClick={() => playAudio(interaction.user_audio_url)}
-                                      >
-                                        {playingUrl === interaction.user_audio_url ? <StopCircle className="w-4 h-4 mr-2 animate-pulse" /> : <PlayCircle className="w-4 h-4 mr-2" />}
-                                        {playingUrl === interaction.user_audio_url ? 'Playing Answer...' : 'Listen to Answer'}
-                                      </Button>
-                                    )}
+                                  
+                                  <div className="bg-gradient-to-r from-blue-500/10 to-purple-500/10 border border-white/10 rounded-xl p-6 flex-1 flex flex-col justify-center items-center text-center">
+                                    <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-widest mb-2">Hiring Decision</h3>
+                                    <p className="text-2xl font-bold text-white font-sora">{report?.hiring_recommendation}</p>
                                   </div>
                                 </div>
                               </div>
-                            ))}
+                            )}
                           </CardContent>
                         </Card>
-                      ))}
+                      )})}
                     </motion.div>
                   ) : null
                 ) : (
