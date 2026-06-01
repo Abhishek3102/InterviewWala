@@ -293,7 +293,7 @@ def upload_user_audio_new_background(temp_filename: str, session_id: str, histor
             {"$set": {f"history.{history_index}.user_audio_url": user_audio_url}}
         )
     except Exception as e:
-        print(f"Failed to upload new User audio: {e}")
+        print(f"Failed to upload new User audio: Please try again {e}")
     finally:
         if os.path.exists(temp_filename):
             os.remove(temp_filename)
