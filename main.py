@@ -499,11 +499,24 @@ def get_history(authorization: str = Header(None)):
     legacy_cursor = history_collection.find({"user_email": user["email"]}).sort("timestamp", -1)
     for doc in legacy_cursor:
         sess_id = doc.get("session_id", "legacy")
+        ts = doc.get("timestamp", datetime.utcnow())
+        
+        # Safely convert ts to isoformat and date string
+        if hasattr(ts, 'isoformat'):
+            ts_iso = ts.isoformat()
+            ts_date = ts.strftime("%Y-%m-%d")
+        elif isinstance(ts, str):
+            ts_iso = ts
+            ts_date = ts[:10]
+        else:
+            ts_iso = str(ts)
+            ts_date = str(ts)[:10]
+            
         if sess_id not in sessions:
             sessions[sess_id] = {
                 "session_id": sess_id,
-                "timestamp": doc["timestamp"].isoformat(),
-                "date": doc["timestamp"].strftime("%Y-%m-%d"),
+                "timestamp": ts_iso,
+                "date": ts_date,
                 "interactions": []
             }
         
@@ -512,7 +525,7 @@ def get_history(authorization: str = Header(None)):
             "user_text": doc.get("user_text", ""),
             "ai_audio_url": doc.get("ai_audio_url", ""),
             "user_audio_url": doc.get("user_audio_url", doc.get("audio_url", "")), # Fallback for old schema
-            "timestamp": doc["timestamp"].isoformat()
+            "timestamp": ts_iso
         })
         
     for sess_id in sessions:
@@ -532,8 +545,8 @@ def get_history(authorization: str = Header(None)):
                 date_str = dt.strftime("%Y-%m-%d")
             except ValueError:
                 timestamp_iso = created_at
-                date_str = created_at.split("T")[0]
-        elif created_at:
+                date_str = created_at.split("T")[0] if "T" in created_at else created_at[:10]
+        elif hasattr(created_at, 'isoformat'):
             timestamp_iso = created_at.isoformat()
             date_str = created_at.strftime("%Y-%m-%d")
         else:
@@ -542,6 +555,8 @@ def get_history(authorization: str = Header(None)):
 
         interactions = []
         for i, h in enumerate(doc.get("history", [])):
+            if not isinstance(h, dict):
+                continue
             interactions.append({
                 "question": h.get("question", ""),
                 "user_text": h.get("answer", ""),
@@ -559,13 +574,13 @@ def get_history(authorization: str = Header(None)):
         
     # Fetch reports and attach them
     reports_cursor = db["reports"].find({"user_email": user["email"]})
-    reports_dict = {doc["session_id"]: doc.get("report", {}) for doc in reports_cursor}
+    reports_dict = {doc.get("session_id"): doc.get("report", {}) for doc in reports_cursor if doc.get("session_id")}
     
     for sess_id in sessions:
         sessions[sess_id]["report"] = reports_dict.get(sess_id, None)
         
-    # Sort all sessions by timestamp descending
-    return sorted(list(sessions.values()), key=lambda x: x["timestamp"], reverse=True)
+    # Sort all sessions by timestamp descending (convert to string to ensure safe sorting)
+    return sorted(list(sessions.values()), key=lambda x: str(x.get("timestamp", "")), reverse=True)
 
 # --- NEW ARCHITECTURE ENDPOINTS ---
 

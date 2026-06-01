@@ -56,6 +56,13 @@ export default function HistoryPage() {
       
       const data = await res.json();
       setSessions(data);
+      
+      // Auto-select the most recent session date
+      if (data && data.length > 0) {
+        const mostRecentDate = data[0].date;
+        setSelectedDateStr(mostRecentDate);
+        setCurrentDate(new Date(mostRecentDate));
+      }
     } catch (err) {
       console.error(err);
     } finally {
