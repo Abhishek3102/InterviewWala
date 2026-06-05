@@ -1,9 +1,8 @@
 import os
 import random
 import cv2
-import pyttsx3
 import speech_recognition as sr
-import pythoncom
+from gtts import gTTS
 from google import genai
 from google.genai import types
 from dotenv import load_dotenv
@@ -250,11 +249,9 @@ interview_topics = [
 ]
 
 def speak_text(text):
-    pythoncom.CoInitialize()
-    engine = pyttsx3.init()
+    tts = gTTS(text=text, lang='en', slow=False)
     filename = f"output_{uuid.uuid4().hex}.mp3"
-    engine.save_to_file(text, filename)
-    engine.runAndWait()
+    tts.save(filename)
     with open(filename, "rb") as f:
         audio_data = f.read()
     return audio_data, filename

@@ -1,0 +1,17 @@
+fastapi
+uvicorn
+python-multipart
+pymongo
+pydantic
+python-dotenv
+passlib[bcrypt]
+PyJWT
+cloudinary
+google-generativeai
+SpeechRecognition
+gTTS
+opencv-python-headless
+mediapipe
+ultralytics
+pdfplumber
+python-docx
