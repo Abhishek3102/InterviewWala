@@ -25,7 +25,6 @@ import cloudinary
 import cloudinary.uploader
 import cloudinary.api
 
-from eye_movement import process_eye_movement
 from head_pose import process_head_pose
 from face_detection import detect_multiple_faces
 from object_detection import detect_cheating_objects
@@ -446,7 +445,7 @@ async def websocket_video(websocket: WebSocket):
                 continue
 
             try:
-                frame, gaze_direction = process_eye_movement(frame)
+                gaze_direction = "Looking at Screen" # Deprecated, hardcode for compatibility
                 frame, head_direction = process_head_pose(frame)
                 
                 face_count = 0

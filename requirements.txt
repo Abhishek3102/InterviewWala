@@ -15,7 +15,6 @@ mediapipe
 ultralytics
 pdfplumber
 python-docx
-dlib
 numpy
 flask
 flask-cors
