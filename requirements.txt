@@ -7,7 +7,7 @@ python-dotenv
 passlib[bcrypt]
 PyJWT
 cloudinary
-google-generativeai
+google-genai
 SpeechRecognition
 gTTS
 opencv-python-headless
