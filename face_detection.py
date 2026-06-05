@@ -3,7 +3,7 @@ import mediapipe as mp
 
 import threading
 
-mp_face_detection = mp.solutions.face_detection
+import mediapipe.python.solutions.face_detection as mp_face_detection
 face_detection = mp_face_detection.FaceDetection(min_detection_confidence=0.5)
 lock = threading.Lock()
 

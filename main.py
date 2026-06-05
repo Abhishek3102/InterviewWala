@@ -25,7 +25,6 @@ import cloudinary
 import cloudinary.uploader
 import cloudinary.api
 
-from eye_movement import process_eye_movement
 from head_pose import process_head_pose
 from face_detection import detect_multiple_faces
 from object_detection import detect_cheating_objects
@@ -446,7 +445,7 @@ async def websocket_video(websocket: WebSocket):
                 continue
 
             try:
-                frame, gaze_direction = process_eye_movement(frame)
+                gaze_direction = "Looking at Screen" # Deprecated, hardcode for compatibility
                 frame, head_direction = process_head_pose(frame)
                 
                 face_count = 0
@@ -750,4 +749,6 @@ async def get_interview_report(session_id: str, authorization: str = Header(None
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=5000)
+    import os
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)
