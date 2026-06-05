@@ -2,7 +2,8 @@ import cv2
 import numpy as np
 import mediapipe as mp
 
-mp_face_mesh = mp.solutions.face_mesh
+# Direct imports for Linux robust compatibility
+import mediapipe.python.solutions.face_mesh as mp_face_mesh
 face_mesh = mp_face_mesh.FaceMesh(min_detection_confidence=0.5, min_tracking_confidence=0.5, static_image_mode=False, max_num_faces=1)
 
 def process_head_pose(frame):
