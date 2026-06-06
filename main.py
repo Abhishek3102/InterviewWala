@@ -1,9 +1,8 @@
 import os
 import random
 import cv2
-import pyttsx3
 import speech_recognition as sr
-import pythoncom
+from gtts import gTTS
 from google import genai
 from google.genai import types
 from dotenv import load_dotenv
@@ -26,7 +25,6 @@ import cloudinary
 import cloudinary.uploader
 import cloudinary.api
 
-from eye_movement import process_eye_movement
 from head_pose import process_head_pose
 from face_detection import detect_multiple_faces
 from object_detection import detect_cheating_objects
@@ -293,7 +291,7 @@ def upload_user_audio_new_background(temp_filename: str, session_id: str, histor
             {"$set": {f"history.{history_index}.user_audio_url": user_audio_url}}
         )
     except Exception as e:
-        print(f"Failed to upload new User audio: {e}")
+        print(f"Failed to upload new User audio: Please try again {e}")
     finally:
         if os.path.exists(temp_filename):
             os.remove(temp_filename)
@@ -449,7 +447,7 @@ async def websocket_video(websocket: WebSocket):
                 continue
 
             try:
-                frame, gaze_direction = process_eye_movement(frame)
+                gaze_direction = "Looking at Screen" # Deprecated, hardcode for compatibility
                 frame, head_direction = process_head_pose(frame)
                 
                 face_count = 0
