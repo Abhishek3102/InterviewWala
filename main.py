@@ -17,7 +17,7 @@ from collections import deque, Counter
 import re
 from typing import Optional
 from datetime import datetime, timedelta
-
+import uvicorn
 import jwt
 from passlib.context import CryptContext
 
@@ -252,7 +252,7 @@ interview_topics = [
 def speak_text(text):
     pythoncom.CoInitialize()
     engine = pyttsx3.init()
-    filename = f"output_{uuid.uuid4().hex}.mp3"
+    filename = os.path.join(tempfile.gettempdir(), f"output_{uuid.uuid4().hex}.mp3")
     engine.save_to_file(text, filename)
     engine.runAndWait()
     with open(filename, "rb") as f:
@@ -387,7 +387,7 @@ async def submit_response(
     if latest_doc:
         history_collection.update_one({"_id": latest_doc["_id"]}, {"$set": {"user_text": user_text}})
         if audio_response:
-            temp_filename = f"temp_user_{uuid.uuid4().hex}.webm"
+            temp_filename = os.path.join(tempfile.gettempdir(), f"temp_user_{uuid.uuid4().hex}.webm")
             with open(temp_filename, "wb") as buffer:
                 buffer.write(await audio_response.read())
             background_tasks.add_task(upload_user_audio_background, temp_filename, session_id, latest_doc["_id"])
@@ -560,8 +560,8 @@ def get_history(authorization: str = Header(None)):
             interactions.append({
                 "question": h.get("question", ""),
                 "user_text": h.get("answer", ""),
-                "ai_audio_url": "",
-                "user_audio_url": "",
+                "ai_audio_url": h.get("ai_audio_url", ""),
+                "user_audio_url": h.get("user_audio_url", ""),
                 "timestamp": timestamp_iso
             })
             
@@ -637,6 +637,9 @@ async def start_new_interview(interview_id: str = Form(...), authorization: str 
     
     # Initialize session
     session_id = str(uuid.uuid4())
+    
+    _, ai_audio_filename = speak_text(question)
+    
     db["interview_sessions"].insert_one({
         "session_id": session_id,
         "interview_id": interview_id,
@@ -644,8 +647,12 @@ async def start_new_interview(interview_id: str = Form(...), authorization: str 
         "history": [],
         "question_count": 0,
         "status": "in_progress",
+        "pending_ai_audio_url": "",
         "created_at": datetime.utcnow()
     })
+    
+    if ai_audio_filename:
+        background_tasks.add_task(upload_ai_audio_new_background, ai_audio_filename, session_id)
     
     return {"session_id": session_id, "question": question}
 
@@ -669,17 +676,50 @@ async def submit_new_response(
     from bson.objectid import ObjectId
     interview = db["interviews"].find_one({"_id": ObjectId(session["interview_id"])})
     
+    # Save audio temporarily in OS temp folder first if it exists
+    temp_filename = None
+    if audio_response:
+        temp_filename = os.path.join(tempfile.gettempdir(), f"temp_user_{uuid.uuid4().hex}.webm")
+        with open(temp_filename, "wb") as buffer:
+            buffer.write(await audio_response.read())
+
+    # Fallback to Gemini Transcription if frontend SpeechRecognition failed
+    if not answer_text or answer_text.strip() == "" or answer_text == "null":
+        if temp_filename:
+            try:
+                with open(temp_filename, "rb") as f:
+                    audio_bytes = f.read()
+                prompt = "Transcribe the following audio exactly. Do not include any extra commentary. Just output the transcription of the candidate's answer."
+                contents = [
+                    types.Content(role="user", parts=[
+                        types.Part.from_bytes(data=audio_bytes, mime_type="audio/webm"),
+                        types.Part.from_text(text=prompt)
+                    ])
+                ]
+                response = client.models.generate_content(
+                    model="gemini-1.5-flash",
+                    contents=contents
+                )
+                answer_text = response.text.strip()
+            except Exception as e:
+                print(f"Failed to transcribe audio with Gemini: {e}")
+                answer_text = "Audio could not be transcribed."
+        else:
+            answer_text = "No answer provided."
+    
     # Evaluate Answer
     evaluation = evaluate_answer(question, answer_text, interview["candidate_profile"])
     
     # Add to history
+    pending_ai_audio = session.get("pending_ai_audio_url", "")
+    
     history_item = {
         "question": question,
         "answer": answer_text,
         "evaluation": evaluation,
         "voice_metrics": json.loads(voice_metrics),
         "user_audio_url": "",
-        "ai_audio_url": ""
+        "ai_audio_url": pending_ai_audio
     }
     
     history = session.get("history", [])
@@ -692,10 +732,7 @@ async def submit_new_response(
         {"$set": {"history": history, "question_count": question_count}}
     )
     
-    if audio_response:
-        temp_filename = f"temp_user_{uuid.uuid4().hex}.webm"
-        with open(temp_filename, "wb") as buffer:
-            buffer.write(await audio_response.read())
+    if temp_filename:
         background_tasks.add_task(upload_user_audio_new_background, temp_filename, session_id, history_index)
         
     if question_count >= 10:
@@ -711,9 +748,11 @@ async def submit_new_response(
     # Generate next question
     next_question = generate_next_question(interview["candidate_profile"], history, next_diff)
     
-    # Generate AI Audio for the new question, and save it to the NEXT history item? 
-    # Wait, the frontend needs the next question immediately. We can generate TTS here.
+    # Generate AI Audio for the new question
     _, ai_audio_filename = speak_text(next_question)
+    
+    if ai_audio_filename:
+        background_tasks.add_task(upload_ai_audio_new_background, ai_audio_filename, session_id)
     
     # We can't attach ai_audio_url to the NEXT history item yet because it doesn't exist. 
     # We will attach it when the next question is submitted (which is tricky) or we attach it to THIS history item's "next_question_ai_audio" - NO, let's just upload it. 
@@ -752,5 +791,4 @@ async def get_interview_report(session_id: str, authorization: str = Header(None
     }
 
 if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=5000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)
