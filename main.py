@@ -3,6 +3,8 @@ import random
 import cv2
 import speech_recognition as sr
 from gtts import gTTS
+import pyttsx3
+import pythoncom
 from google import genai
 from google.genai import types
 from dotenv import load_dotenv
@@ -620,7 +622,7 @@ async def upload_resume(file: UploadFile = File(...), role: str = Form(...), aut
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/interview/start")
-async def start_new_interview(interview_id: str = Form(...), authorization: str = Header(None)):
+async def start_new_interview(background_tasks: BackgroundTasks, interview_id: str = Form(...), authorization: str = Header(None)):
     user = get_current_user(authorization)
     
     from bson.objectid import ObjectId
