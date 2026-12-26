@@ -202,6 +202,16 @@ export default function InterviewPage() {
 
   const startWebSocket = async () => {
     try {
+      // Never keep an old stream/socket open (prevents duplicate warnings)
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+
       if (streamRef.current && videoRef.current) {
         videoRef.current.srcObject = streamRef.current;
       } else {
@@ -229,12 +239,14 @@ export default function InterviewPage() {
             const video = videoRef.current;
             const canvas = canvasRef.current;
             if (video.videoWidth > 0 && video.videoHeight > 0) {
-              canvas.width = video.videoWidth;
-              canvas.height = video.videoHeight;
+              // Downscale to max 640px width for faster backend processing
+              const scale = Math.min(1, 640 / video.videoWidth);
+              canvas.width = Math.round(video.videoWidth * scale);
+              canvas.height = Math.round(video.videoHeight * scale);
               const ctx = canvas.getContext("2d");
               if (ctx) {
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+                const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
                 ws.send(dataUrl);
               }
             }
@@ -245,9 +257,15 @@ export default function InterviewPage() {
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (data.alerts) {
+          if (Array.isArray(data.alerts)) {
             setWarnings(data.alerts);
-            setWarningCount(data.alerts.length);
+          }
+          if (typeof data.warning_count === "number") {
+            setWarningCount(data.warning_count);
+          }
+          if (data.terminated) {
+            setIsInterviewTerminated(true);
+            stopCameraAndWebSocket();
           }
         } catch (err) {}
       };
@@ -280,6 +298,11 @@ export default function InterviewPage() {
       setIsStartingInterview(true);
       setIsPreparingInterview(false);
 
+      setWarnings([]);
+      setWarningCount(0);
+      setIsInterviewTerminated(false);
+      previousWarningCountRef.current = 0;
+
       const formData = new FormData();
       formData.append("interview_id", targetInterviewId);
 
@@ -301,7 +324,7 @@ export default function InterviewPage() {
       setInterviewStarted(true);
       setIsStartingInterview(false);
       playAudio(data.question);
-      startWebSocket(); // Replaced initVideoWebSocket with startWebSocket which exists
+      // WebSocket is started by the interviewStarted effect (single connection)
     } catch (error) {
       console.error("Error starting interview:", error);
       setIsStartingInterview(false);
@@ -311,7 +334,7 @@ export default function InterviewPage() {
 
   // Function to submit text response
   const submitResponse = async () => {
-    if (!userResponse.trim()) return;
+    if (!userResponse.trim() || isInterviewTerminated) return;
 
     setIsLoading(true);
     let currentMetrics = metrics;
@@ -345,6 +368,12 @@ export default function InterviewPage() {
       }
 
       const data = await response.json();
+
+      if (data.status === "terminated") {
+        setIsInterviewTerminated(true);
+        stopCameraAndWebSocket();
+        return;
+      }
 
       if (data.status === "completed") {
         setFlowState("report");

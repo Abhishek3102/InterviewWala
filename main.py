@@ -27,7 +27,7 @@ import cloudinary
 import cloudinary.uploader
 import cloudinary.api
 
-from head_pose import process_head_pose
+from head_pose import analyze_face, reset_head_pose
 from face_detection import detect_multiple_faces
 from object_detection import detect_cheating_objects
 from resume_parser import extract_text_from_file, parse_resume_to_profile
@@ -154,77 +154,147 @@ def login(user: UserLogin):
 
 # Interview Globals
 class CheatingMonitor:
+    """Time-based cheating monitor.
+
+    A violation becomes a warning only when the behaviour is sustained for a
+    minimum time. Quick natural glances or one noisy frame never alert.
+    """
+
+    LOOK_AWAY_WINDOW = 2.5
+    LOOK_AWAY_MIN_SAMPLES = 5
+    LOOK_AWAY_RATIO = 0.8
+    FACE_MISSING_WINDOW = 3.0
+    FACE_MISSING_RATIO = 0.85
+    MULTI_FACE_WINDOW = 2.0
+    MULTI_FACE_RATIO = 0.7
+    OBJECT_WINDOW = 3.0
+    OBJECT_MIN_HITS = 2
+    CLEAR_GRACE = 2.0
+    WARN_COOLDOWN = 6.0
+    MAX_WARNINGS = 3
+
+    AWAY_DIRECTIONS = {"Looking Left", "Looking Right", "Looking Up", "Looking Down"}
+
     def __init__(self):
-        # 3 FPS * 6 seconds = 18 frames. We use 20 to be safe.
-        self.history = deque(maxlen=20)
+        self.reset()
+
+    def reset(self):
+        self.samples = deque(maxlen=300)        # (ts, head, gaze, faces)
+        self.object_events = deque(maxlen=120)  # (ts, tuple(objects))
         self.frame_count = 0
-        
-        self.current_alerts = []
-        
-        # Persist object and face alerts across the % 5 skipped frames
-        self.last_faces = 1
-        self.last_objects = []
+        self.warning_count = 0
+        self.terminated = False
+        self.active = {}        # key -> message currently shown
+        self.last_seen = {}     # key -> ts last time condition was true
+        self.last_warned = {}   # key -> ts last time a warning was counted
+        self.episodes = {}      # key -> bool (inside an open violation episode)
 
-    def update(self, gaze, head, faces, objects):
+    def update(self, head, gaze, faces, objects=None, now=None):
+        now = time.time() if now is None else now
         self.frame_count += 1
-        
-        if self.frame_count % 5 == 0:
-            self.last_faces = faces
-            self.last_objects = objects
-        else:
-            faces = self.last_faces
-            objects = self.last_objects
 
-        if gaze == "Looking Center":
-            gaze = "Looking at Screen"
-            
-        self.history.append({
-            "gaze": gaze,
-            "head": head,
-            "faces": faces,
-            "objects": objects
-        })
-        
-        self.current_alerts = []
-        
-        # Need at least 10 frames to start judging
-        if len(self.history) < 10:
-            return
+        # Skip frames during calibration so baseline setup never alerts
+        if head == "Calibrating" or gaze == "Calibrating":
+            return self.get_state()
 
-        # 1. Head Pose 6-second rule (tolerates jitter)
-        head_counts = Counter(h["head"] for h in self.history)
-        most_common_head, h_count = head_counts.most_common(1)[0]
-        if most_common_head not in ["Looking at Screen", "Face Not Detected"] and h_count >= len(self.history) * 0.7:
-            self.current_alerts.append(f"Sustained Head Movement ({most_common_head})")
-            
-        # 2. Gaze 6-second rule (tolerates jitter)
-        gaze_counts = Counter(h["gaze"] for h in self.history)
-        most_common_gaze, g_count = gaze_counts.most_common(1)[0]
-        if most_common_gaze not in ["Looking at Screen", "Face Not Detected"] and g_count >= len(self.history) * 0.7:
-            self.current_alerts.append(f"Sustained Gaze ({most_common_gaze})")
-            
-        # 3. Missing Face Rule
-        missing_face_count = sum(1 for h in self.history if h["head"] == "Face Not Detected")
-        if missing_face_count >= len(self.history) * 0.7:
-            self.current_alerts.append("Face Not Detected for >6s")
-            
-        # 4. Multiple Faces
-        face_counts = [h["faces"] for h in self.history]
-        if sum(1 for f in face_counts if f > 1) > len(self.history) * 0.5:
-            self.current_alerts.append("Multiple Faces Detected")
-            
-        # 5. Cheating Objects (Persist instantly if seen recently)
-        all_objects = [obj for h in list(self.history)[-5:] for obj in h["objects"]]
-        if all_objects:
-            self.current_alerts.extend(list(set(all_objects)))
+        self.samples.append((now, head, gaze, faces))
+        if objects is not None:
+            self.object_events.append((now, tuple(objects)))
+
+        window = max(
+            self.LOOK_AWAY_WINDOW,
+            self.FACE_MISSING_WINDOW,
+            self.MULTI_FACE_WINDOW,
+            self.OBJECT_WINDOW,
+        )
+        while self.samples and now - self.samples[0][0] > window:
+            self.samples.popleft()
+        while self.object_events and now - self.object_events[0][0] > self.OBJECT_WINDOW:
+            self.object_events.popleft()
+
+        conditions = {}
+
+        # 1. Looking away (head pose and/or eye gaze) sustained
+        recent = [s for s in self.samples if now - s[0] <= self.LOOK_AWAY_WINDOW]
+        if len(recent) >= self.LOOK_AWAY_MIN_SAMPLES:
+            away_samples = [
+                s for s in recent
+                if s[1] in self.AWAY_DIRECTIONS or s[2] in self.AWAY_DIRECTIONS
+            ]
+            if len(away_samples) >= len(recent) * self.LOOK_AWAY_RATIO:
+                directions = Counter()
+                for _, head_dir, gaze_dir, _ in away_samples:
+                    if head_dir in self.AWAY_DIRECTIONS:
+                        directions[head_dir] += 1
+                    if gaze_dir in self.AWAY_DIRECTIONS:
+                        directions[gaze_dir] += 1
+                direction = directions.most_common(1)[0][0] if directions else "Looking Away"
+                conditions["look_away"] = (
+                    f"Looking away from screen ({direction.replace('Looking ', '')})"
+                )
+
+        # 2. Face missing sustained
+        recent = [s for s in self.samples if now - s[0] <= self.FACE_MISSING_WINDOW]
+        if len(recent) >= 6:
+            missing = sum(1 for s in recent if s[1] == "Face Not Detected")
+            if missing >= len(recent) * self.FACE_MISSING_RATIO:
+                conditions["face_missing"] = "Face not visible on camera"
+
+        # 3. Another person in frame sustained
+        recent = [s for s in self.samples if now - s[0] <= self.MULTI_FACE_WINDOW]
+        if len(recent) >= 4:
+            multi = sum(1 for s in recent if s[3] > 1)
+            if multi >= len(recent) * self.MULTI_FACE_RATIO:
+                conditions["multiple_faces"] = "Another person detected in frame"
+
+        # 4. Restricted objects (phone, remote, another screen, book)
+        object_counts = Counter()
+        for _, obj_list in self.object_events:
+            for obj in obj_list:
+                object_counts[obj] += 1
+        for message, count in object_counts.items():
+            if count >= self.OBJECT_MIN_HITS:
+                conditions[f"object:{message}"] = message
+
+        # Start / continue violation episodes
+        new_violation = False
+        for key, message in conditions.items():
+            self.last_seen[key] = now
+            if not self.episodes.get(key):
+                if now - self.last_warned.get(key, -1e9) >= self.WARN_COOLDOWN:
+                    self.last_warned[key] = now
+                    new_violation = True
+                self.episodes[key] = True
+            self.active[key] = message
+
+        # Keep alerts visible briefly, then reset the episode
+        for key in list(self.active.keys()):
+            if key in conditions:
+                continue
+            if now - self.last_seen.get(key, 0) >= self.CLEAR_GRACE:
+                self.active.pop(key, None)
+                self.episodes[key] = False
+
+        # One warning per update at most, so one event cannot add 3 warnings
+        if new_violation and not self.terminated:
+            self.warning_count += 1
+            if self.warning_count >= self.MAX_WARNINGS:
+                self.terminated = True
+
+        return self.get_state()
+
+    def get_state(self):
+        return {
+            "alerts": sorted(set(self.active.values())),
+            "warning_count": min(self.warning_count, self.MAX_WARNINGS),
+            "terminated": self.terminated,
+        }
 
     def get_alerts(self):
-        alerts = list(set(self.current_alerts))
-        print(f"DEBUG: frame_count={self.frame_count}, history_len={len(self.history)}, alerts={alerts}")
-        return alerts
+        return self.get_state()["alerts"]
 
     def check_for_cheating(self):
-        return list(set(self.current_alerts))
+        return self.get_state()["alerts"]
 
 monitor = CheatingMonitor()
 cap = None
@@ -320,6 +390,8 @@ def start_interview(background_tasks: BackgroundTasks, authorization: str = Head
         
     interview_started = True
     warning_counter = 0
+    monitor.reset()
+    reset_head_pose()
 
     question, audio_filename = generate_interview(random.choice(interview_topics))
     session_id = str(uuid.uuid4())
@@ -374,6 +446,15 @@ async def submit_response(
     if not interview_started:
         raise HTTPException(status_code=400, detail="Interview not started")
 
+    state = monitor.get_state()
+    if state["terminated"]:
+        return {
+            "message": "Cheating detected too many times. Interview terminated.",
+            "alerts": state["alerts"],
+            "warning_count": state["warning_count"],
+            "terminated": True,
+        }
+
     user_text = text_response if text_response else ""
 
     if user_text.lower() == "exit":
@@ -392,12 +473,7 @@ async def submit_response(
                 buffer.write(await audio_response.read())
             background_tasks.add_task(upload_user_audio_background, temp_filename, session_id, latest_doc["_id"])
 
-    # Check Cheating
-    cheating_alerts = monitor.check_for_cheating()
-    if len(cheating_alerts) > 0:
-        warning_counter += 1
-        if warning_counter >= 3:
-            return {"message": "Cheating detected too many times. Interview terminated."}
+    cheating_alerts = state["alerts"]
 
     follow_up_prompt = f"Previous Question: {interview_response}\nCandidate's Response: {user_text}\n\n{interview_description}\nGenerate a relevant follow-up interview question."
     contents = [types.Content(role="user", parts=[types.Part.from_text(text=follow_up_prompt)])]
@@ -422,7 +498,13 @@ async def submit_response(
         if audio_filename:
             background_tasks.add_task(upload_ai_audio_background, audio_filename, result.inserted_id)
 
-        return {"question": interview_response, "alerts": cheating_alerts, "user_text": user_text}
+        return {
+            "question": interview_response,
+            "alerts": state["alerts"],
+            "warning_count": state["warning_count"],
+            "terminated": state["terminated"],
+            "user_text": user_text,
+        }
     else:
         raise HTTPException(status_code=500, detail="Failed to generate follow-up question")
 
@@ -448,33 +530,32 @@ async def websocket_video(websocket: WebSocket):
             if frame is None:
                 continue
 
+            object_alerts = None
             try:
-                gaze_direction = "Looking at Screen" # Deprecated, hardcode for compatibility
-                frame, head_direction = process_head_pose(frame)
-                
-                face_count = 0
-                object_alerts = []
-                if monitor.frame_count % 5 == 0:
-                     frame, face_count = detect_multiple_faces(frame)
-                     frame, object_alerts = detect_cheating_objects(frame)
+                frame, head_direction, gaze_direction = analyze_face(frame)
+                frame, face_count = detect_multiple_faces(frame)
+
+                # Heavy object detection every 2nd frame (~0.6s at 3 FPS)
+                if monitor.frame_count % 2 == 0:
+                    frame, object_alerts = detect_cheating_objects(frame)
             except Exception as e:
                 print(f"Frame processing error: {e}")
-                gaze_direction = "Looking at Screen"
                 head_direction = "Looking at Screen"
+                gaze_direction = "Looking at Screen"
                 face_count = 1
-                object_alerts = []
+                object_alerts = None
 
-            monitor.update(gaze_direction, head_direction, face_count, object_alerts)
-            
+            state = monitor.update(head_direction, gaze_direction, face_count, object_alerts)
+
             # Encode frame back to base64 for frontend display
             ret, buffer = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
             out_base64 = base64.b64encode(buffer).decode('utf-8')
-            
-            alerts = monitor.get_alerts()
-            
+
             await websocket.send_json({
                 "image": "data:image/jpeg;base64," + out_base64,
-                "alerts": alerts
+                "alerts": state["alerts"],
+                "warning_count": state["warning_count"],
+                "terminated": state["terminated"],
             })
     except WebSocketDisconnect:
         print("Video WebSocket disconnected")
@@ -637,6 +718,8 @@ async def start_new_interview(background_tasks: BackgroundTasks, interview_id: s
     
     # Initialize session
     session_id = str(uuid.uuid4())
+    monitor.reset()
+    reset_head_pose()
     
     _, ai_audio_filename = speak_text(question)
     
@@ -672,6 +755,15 @@ async def submit_new_response(
     
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+
+    state = monitor.get_state()
+    if state["terminated"]:
+        return {
+            "status": "terminated",
+            "message": "Interview terminated due to repeated cheating violations.",
+            "alerts": state["alerts"],
+            "warning_count": state["warning_count"],
+        }
         
     from bson.objectid import ObjectId
     interview = db["interviews"].find_one({"_id": ObjectId(session["interview_id"])})

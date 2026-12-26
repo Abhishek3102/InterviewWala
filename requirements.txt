@@ -12,6 +12,7 @@ SpeechRecognition
 gTTS
 opencv-python-headless
 mediapipe
+protobuf>=4.25.3,<5
 ultralytics
 pdfplumber
 python-docx
